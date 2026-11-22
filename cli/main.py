@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from enum import Enum
 from pathlib import Path
 
 import typer
@@ -28,6 +29,12 @@ _ROLE_LABELS = {
 _STATUS_LABELS = {"running": "进行中", "completed": "已保存", "failed": "未完成", "skipped": "跳过"}
 
 
+class AblationCondition(str, Enum):
+    A = "A"
+    B = "B"
+    C = "C"
+
+
 def _progress(event):
     if event.type == "role.status_changed":
         role = (event.actor_id or "").removeprefix("native.")
@@ -38,7 +45,7 @@ def _progress(event):
 
 def run_analysis(
     *, ticker=None, config=None, analysis_date=None, provider=None, quick_model=None, deep_model=None,
-    language=None, focus=None, resume=None, run_dir=None, output=None, show=False,
+    language=None, focus=None, resume=None, run_dir=None, output=None, show=False, ablation_condition=None,
 ):
     from cli.research import DEFAULT_RUN_ROOT, run_research
     from tradingagents.llm_clients.api_key_env import missing_provider_env
@@ -51,7 +58,8 @@ def run_analysis(
             if not ticker and not local.get("run", {}).get("ticker"):
                 ticker = typer.prompt("A 股股票代码（如 002130）")
             request = build_request(local, ticker=ticker, analysis_date=analysis_date, provider=provider,
-                                    quick_model=quick_model, deep_model=deep_model, language=language, focus=focus)
+                                    quick_model=quick_model, deep_model=deep_model, language=language, focus=focus,
+                                    ablation_condition=ablation_condition)
             import os
 
             for selected_provider in stage_model_providers(request.effective_config):
@@ -59,7 +67,7 @@ def run_analysis(
                     continue
                 for name in missing_provider_env(selected_provider, os.environ):
                     raise ValueError(f"请在 .env 或本地 JSON api_keys 中设置 {name}。")
-        elif any(v is not None for v in (ticker, analysis_date, provider, quick_model, deep_model, language, focus)):
+        elif any(v is not None for v in (ticker, analysis_date, provider, quick_model, deep_model, language, focus, ablation_condition)):
             raise ValueError("恢复使用已保存的研究配置，不能同时改动代码、日期或模型选项。")
     except (ValueError, OSError) as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -137,12 +145,13 @@ def analyze(
     resume: str | None = typer.Option(None, "--resume", help="继续保存的 V9 运行编号。"),
     run_dir: Path | None = typer.Option(None, "--run-dir", help="CLI 运行记录目录。"),
     output: Path | None = typer.Option(None, "--output", "-o", help="额外导出 Markdown 的文件路径。"),
+    ablation_condition: AblationCondition | None = typer.Option(None, "--ablation-condition", help="V9 实验条件 A、B 或 C。"),
     show: bool = typer.Option(False, "--show/--no-show", help="在终端展示完整报告。"),
 ):
     """V9 Insight 公司研究：独立专项 → 按需核验与质疑 → 综合判断。"""
     run_analysis(ticker=ticker, config=config or (ctx.obj or {}).get("config"), analysis_date=analysis_date, provider=provider,
                  quick_model=quick_model, deep_model=deep_model, language=language, focus=focus,
-                 resume=resume, run_dir=run_dir, output=output, show=show)
+                 resume=resume, run_dir=run_dir, output=output, show=show, ablation_condition=ablation_condition)
 
 
 @app.command("web")

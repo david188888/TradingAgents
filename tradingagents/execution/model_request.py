@@ -1,6 +1,9 @@
 """One provider request with injected lifecycle hooks, without a research journal."""
 
+import re
 from collections.abc import Callable
+
+from openai import APIStatusError
 
 from tradingagents.llm_clients.chatgpt_errors import ChatGPTError
 from tradingagents.llm_clients.chatgpt_policy import validate_request_policy
@@ -35,6 +38,44 @@ def _token_usage(response) -> dict[str, int]:
     return normalized if {"input_tokens", "output_tokens"} <= normalized.keys() else {}
 
 
+def truncated_completion(exc: Exception):
+    """The SDK raises instead of returning a length-limited choice; its usage is still billed."""
+    completion = getattr(exc, "completion", None)
+    choices = getattr(completion, "choices", None)
+    if not choices or getattr(choices[0], "finish_reason", None) != "length":
+        return None
+    return completion
+
+
+def _completion_usage(completion) -> dict[str, int]:
+    """Read usage from a raw SDK completion, which does not use LangChain metadata."""
+    usage = getattr(completion, "usage", None)
+    details = getattr(usage, "completion_tokens_details", None)
+    values = {
+        "input_tokens": getattr(usage, "prompt_tokens", None),
+        "output_tokens": getattr(usage, "completion_tokens", None),
+        "reasoning_tokens": getattr(details, "reasoning_tokens", None),
+    }
+    normalized = {key: value for key, value in values.items() if type(value) is int and value >= 0}
+    return normalized if {"input_tokens", "output_tokens"} <= normalized.keys() else {}
+
+
+def safe_model_error(category: str, exc: Exception) -> dict:
+    """Record typed diagnostics, never the exception message, body or request."""
+    result = {"category": category, "error_class": type(exc).__name__}
+    if exc.__cause__ is not None:
+        result["cause_class"] = type(exc.__cause__).__name__
+    if isinstance(exc, APIStatusError):
+        result["http_status"] = exc.status_code
+        if isinstance(exc.code, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,63}", exc.code):
+            result["provider_code"] = exc.code
+        request_id = exc.request_id
+        if (isinstance(request_id, str) and not request_id.lower().startswith(('sk-', 'token-', 'key-'))
+                and re.fullmatch(r"[A-Za-z0-9_-]{8,128}", request_id)):
+            result["request_id"] = request_id
+    return result
+
+
 def invoke_model_request(*, config, model, task, prompt, client_factory, slots,
                          ensure_active, cancelled, deadline, dispatch,
                          on_error: Callable, on_usage: Callable, chatgpt_auth=None,
@@ -59,6 +100,7 @@ def invoke_model_request(*, config, model, task, prompt, client_factory, slots,
                               cancelled=cancelled, deadline=deadline, before_request=dispatch)
             client = client_factory(provider=config["llm_provider"], model=model,
                                     base_url=config.get("backend_url"), **kwargs)
+            llm = client.get_llm()
         except Exception as exc:
             on_error("configuration_unavailable", exc)
             raise
@@ -66,8 +108,13 @@ def invoke_model_request(*, config, model, task, prompt, client_factory, slots,
         if config["llm_provider"] != "chatgpt":
             dispatch()
         try:
-            response = client.get_llm().invoke(prompt)
+            response = llm.invoke(prompt)
         except Exception as exc:
+            if truncated := truncated_completion(exc):
+                if usage := _completion_usage(truncated):
+                    on_usage(usage)
+                on_error("output_limit", exc)
+                raise
             on_error("request_failed", exc)
             raise
         if usage := _token_usage(response):

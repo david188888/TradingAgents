@@ -11,8 +11,13 @@ from .chatgpt_policy import REASONING_EFFORTS
 SPECIALIST_ROLES = ("operating_quality", "event_context", "market_context")
 STAGE_MODEL_KEYS = ("specialist", "challenge", "synthesis", "focus_response", "repair",
                     "report_explanation", *SPECIALIST_ROLES)
-_BAILIAN_OUTPUT_CAPS = {"operating_quality": 10_240, "event_context": 6_144, "market_context": 6_144,
-                        "challenge": 12_288, "response": 6_144, "synthesis": 8_192,
+# Ceilings include the thinking chain: 百炼 bills reasoning as output and the model shares one
+# limit between answer and thinking (DeepSeek API reference, v4 series), so a ceiling sized for
+# the visible JSON alone truncates every thinking call. 2026-11-16 uncapped Flash runs on real
+# evidence used 8.7k-10.3k output tokens for operating_quality and 6.0k-8.3k for events, of
+# which 80-85% was reasoning; these ceilings keep that headroom and still bound a runaway reply.
+_BAILIAN_OUTPUT_CAPS = {"operating_quality": 24_576, "event_context": 16_384, "market_context": 16_384,
+                        "challenge": 16_384, "response": 16_384, "synthesis": 12_288,
                         "repair": 4_096, "report_explanation": 4_096}
 # The unified ``effort`` lands on each provider's existing setting; others reject it.
 _EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})

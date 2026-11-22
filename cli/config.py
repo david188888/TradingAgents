@@ -19,6 +19,8 @@ from tradingagents.llm_clients.model_catalog import MODEL_OPTIONS, model_allowed
 from tradingagents.llm_clients.stage_models import stage_model_overrides, stage_model_providers
 
 DEFAULT_LOCAL_CONFIG_PATH = Path(__file__).resolve().parents[1] / "tradingagents.local.json"
+# 126 conflict questions + 2 base questions fit the 128-question Decisions API cap.
+JEV_CANDIDATE_LIMIT = 126
 
 _LLM_KEYS = {"provider", "quick_think_llm", "deep_think_llm", "backend_url", "chatgpt_account_ref", "stage_models"}
 _RUN_KEYS = {
@@ -27,6 +29,7 @@ _RUN_KEYS = {
     "google_thinking_level", "openai_reasoning_effort", "anthropic_effort", "deepseek_thinking",
     "deepseek_reasoning_effort", "temperature", "llm_max_tokens",
     "jev_verification_enabled", "jev_model", "insight_experiment",
+    "jev_candidate_limit",
     "display_report",
 }
 
@@ -60,6 +63,7 @@ def build_request(
     deep_model: str | None = None,
     language: str | None = None,
     focus: str | None = None,
+    ablation_condition: str | None = None,
 ) -> AnalysisRequest:
     """Resolve flags over JSON over environment-backed defaults at the CLI boundary."""
     unknown = local.keys() - {"api_keys", "llm", "run"}
@@ -117,10 +121,21 @@ def build_request(
         raise ValueError("请在 llm.chatgpt_account_ref 设置已登录的 ChatGPT 账户引用。")
     if config["output_language"] not in {"Chinese", "English"}:
         raise ValueError("output_language 必须是 Chinese 或 English。")
+    if ablation_condition is not None:
+        if ablation_condition not in {"A", "B", "C"}:
+            raise ValueError("ablation_condition 必须为 A、B 或 C。")
+        config.update(challenge_enabled=ablation_condition != "A", jev_verification_enabled=ablation_condition == "C",
+                      jev_model=DEFAULT_DECISION_MODEL)
+        if ablation_condition == "C":
+            # Scheme A: scan the largest candidate set the Decisions API accepts, and disclose
+            # the omitted cards on every verification instead of blocking the bypass.
+            config["jev_candidate_limit"] = JEV_CANDIDATE_LIMIT
     config.update(decision_run_config(
         config.get("jev_verification_enabled"), config.get("jev_model", DEFAULT_DECISION_MODEL),
         configured=bool(os.environ.get(PROVIDER_API_KEY_ENV["openrouter"])),
     ))
+    if ablation_condition is not None:
+        config.pop("jev_fallback_model", None)  # A paid fallback requires batch-specific opt-in.
     config.setdefault("evidence_timeout_seconds", 900)
     cutoff = analysis_date or run.get("analysis_date") or datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
     if date.fromisoformat(cutoff) > datetime.now(ZoneInfo("Asia/Shanghai")).date():

@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from openai import LengthFinishReasonError, RateLimitError
+from openai.types.chat import ChatCompletion
 
 from tests.v9_fixtures import journal_setup as setup
 from tradingagents.execution.budget import AttemptOutcome
@@ -71,6 +73,48 @@ def test_malformed_response_keeps_reported_usage_without_raw_text(tmp_path, monk
     assert record.cache_creation_tokens is None
     with pytest.raises(InsightUnavailable, match='response_unknown'):
         delegate('operating_quality', {})
+
+
+def test_sdk_initialization_failure_does_not_mark_dispatch(tmp_path, monkeypatch):
+    _, journal, _ = setup(tmp_path)
+
+    def get_llm():
+        raise ValueError('private connection configuration')
+
+    monkeypatch.setattr('tradingagents.execution.insight_model.create_llm_client',
+                        lambda **_: SimpleNamespace(get_llm=get_llm))
+    with pytest.raises(InsightUnavailable, match='configuration_unavailable'):
+        caller(journal)('operating_quality', {})
+    record, = journal.ledger.records()
+    assert record.dispatched_at is None
+    error = journal.state['insight.operating_quality.main.request_error']
+    assert error['error_class'] == 'ValueError'
+    assert error['category'] == 'configuration_unavailable'
+    assert 'private connection' not in str(error)
+
+
+def test_provider_failure_preserves_allowlisted_diagnostics(tmp_path, monkeypatch):
+    observer, journal, _ = setup(tmp_path)
+    request = httpx.Request('POST', 'https://example.invalid/?api_key=private-url',
+                            headers={'authorization': 'Bearer private-key'}, content='private-prompt')
+    response = httpx.Response(429, request=request, headers={'x-request-id': 'request-fixture-01'})
+
+    def invoke(_):
+        raise RateLimitError('private error message', response=response,
+                             body={'code': 'Throttling.RateQuota', 'other': 'private-upstream-body'})
+
+    monkeypatch.setattr('tradingagents.execution.insight_model.create_llm_client',
+                        lambda **_: SimpleNamespace(get_llm=lambda: SimpleNamespace(invoke=invoke)))
+    with pytest.raises(InsightUnavailable, match='request_failed'):
+        caller(journal)('operating_quality', {})
+    record, = journal.ledger.records()
+    assert record.dispatched_at and record.outcome is AttemptOutcome.FAILED
+    saved = research_checkpoint.load_checkpoint(observer.store, observer.run_id)
+    error = saved['insight.operating_quality.main.request_error']
+    assert error.pop('elapsed_ms') >= 0
+    assert error == {'category': 'request_failed', 'error_class': 'RateLimitError', 'http_status': 429,
+                     'provider_code': 'Throttling.RateQuota', 'request_id': 'request-fixture-01'}
+    assert 'private-' not in json.dumps(saved)
 
 
 def test_checkpoint_without_token_details_still_resumes(tmp_path, monkeypatch):
@@ -169,7 +213,7 @@ def test_bailian_stage_sends_json_mode_to_beijing(tmp_path, monkeypatch, model):
     frozen, task = user["content"]
     assert frozen["text"].endswith("{}")
     assert "\nSchema:\n" in task["text"]
-    assert payload["max_completion_tokens"] == 10_240
+    assert payload["max_completion_tokens"] == 24_576
     assert "cache_control" not in json.dumps(payload["messages"])
     assert not {"thinking", "reasoning_effort"} & payload.keys()
     saved = research_checkpoint.load_checkpoint(observer.store, observer.run_id)
@@ -372,6 +416,35 @@ def test_bailian_output_limit_is_a_failed_attempt_even_if_json_is_closed(tmp_pat
         caller(journal)('operating_quality', {})
     record, = journal.ledger.records()
     assert record.outcome is AttemptOutcome.FAILED and record.output_tokens == 100
+
+
+def test_sdk_truncation_keeps_billed_usage_and_names_the_ceiling(tmp_path, monkeypatch):
+    observer, journal, _ = setup(tmp_path)
+    completion = ChatCompletion.model_validate({
+        'id': 'chatcmpl-truncated', 'object': 'chat.completion', 'created': 0,
+        'model': 'deepseek-v4.1-flash-1017',
+        'choices': [{'index': 0, 'finish_reason': 'length',
+                     'message': {'role': 'assistant', 'content': '{"insights":['}}],
+        'usage': {'prompt_tokens': 102_893, 'completion_tokens': 24_576, 'total_tokens': 127_469,
+                  'completion_tokens_details': {'reasoning_tokens': 23_800}},
+    })
+
+    def invoke(_):
+        # The SDK raises before returning content, so usage is only recoverable from the error.
+        raise LengthFinishReasonError(completion=completion)
+
+    monkeypatch.setattr('tradingagents.execution.insight_model.create_llm_client',
+                        lambda **_: SimpleNamespace(get_llm=lambda: SimpleNamespace(invoke=invoke)))
+    with pytest.raises(InsightUnavailable, match='response_output_limit'):
+        caller(journal)('operating_quality', {'evidence': []})
+    record, = journal.ledger.records()
+    assert record.outcome is AttemptOutcome.FAILED
+    assert (record.input_tokens, record.output_tokens, record.reasoning_tokens) == (102_893, 24_576, 23_800)
+    saved = research_checkpoint.load_checkpoint(observer.store, observer.run_id)
+    error = saved['insight.operating_quality.main.request_error']
+    assert error.pop('elapsed_ms') >= 0
+    assert error == {'category': 'output_limit', 'error_class': 'LengthFinishReasonError'}
+    assert 'response_output_limit' not in json.dumps(saved['insight.operating_quality.main.request_error'])
 
 
 def test_columnar_experiment_uses_same_frozen_prefix_and_delta_schema(tmp_path, monkeypatch):

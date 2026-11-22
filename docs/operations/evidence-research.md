@@ -102,10 +102,15 @@ valid efforts; runs freeze the resolved policy for resume and the audit configur
 no explicit cache marker. For the Bailian Flash snapshot, low-complexity repair
 and report explanation default to non-thinking unless explicitly routed. Kimi
 Challenge retains its configured thinking. Default output caps range from 4,096
-(repair/explanation) to 12,288 (Challenge) for the supported Bailian routes;
-explicit stage `max_tokens` overrides that stage's default. Effort overrides
-remain provider-specific; undocumented effort levels are not assumed to work.
-A cap controls generation length, not latency or JSON completeness. The
+(repair/explanation) to 24,576 (operating quality) for the supported Bailian
+routes; explicit stage `max_tokens` overrides that stage's default. On these
+thinking routes the cap also covers the reasoning chain, which 百炼 bills as
+output from the same limit, so a ceiling sized for the visible JSON alone
+truncates a real evidence set. Effort overrides remain provider-specific;
+undocumented effort levels are not assumed to work. A cap controls generation
+length, not latency or JSON completeness; a length-limited reply is recorded as
+`output_limit` with its billed tokens and the stage is not resent, because the
+same request would truncate again. The
 [opt-in v4 experiment](../contracts/research-record.md) does not change this
 default.
 

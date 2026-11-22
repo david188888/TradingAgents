@@ -38,6 +38,22 @@ def test_valid_pipeline_rates_without_legacy_valuation_anchor_and_replays(tmp_pa
     assert execute(journal, lambda *a, **k: (_ for _ in ()).throw(AssertionError('replay called model'))) == report
 
 
+def test_truncated_specialist_is_not_resent_in_a_repair_round(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    seen = []
+
+    def respond(stage, context, *, phase='main'):
+        seen.append((stage, phase))
+        if stage == 'operating_quality':
+            raise InsightUnavailable('response_output_limit')
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert ('operating_quality', 'repair') not in seen
+    assert report.stages['operating_quality'] == 'failed'
+    assert 'operating_quality_output_limit' in report.gaps
+
+
 def test_only_failed_items_are_repaired_and_accepted_item_is_immutable(tmp_path):
     _, journal, _ = setup(tmp_path)
     seen = []
@@ -528,7 +544,9 @@ class JevCaller:
         self.jev_calls.append((insight_id, insight_state, questions))
         if isinstance(self.result, Exception):
             raise self.result
-        return self.result, {'id': 'gen-test', 'model': 'typesafe/jev-1.14',
+        scores = {key: 0.0 for key in questions if key.startswith('conflict_')}
+        scores.update(self.result)
+        return scores, {'id': 'gen-test', 'model': 'typesafe/jev-1.14',
             'provider': 'TypeSafe', 'usage': {'input_tokens': 100}}
 
 
@@ -631,7 +649,7 @@ def test_resume_finalizes_saved_decision_stage_without_calling_again(tmp_path):
     assert resumed.jev_calls == []
 
 
-def test_large_catalog_uses_bounded_decision_request_and_does_not_skip_challenge(tmp_path):
+def test_large_catalog_uses_bounded_decision_request_and_allows_a_disclosed_bypass(tmp_path):
     _, journal, _ = setup(tmp_path)
     journal.state['identity']['jev_verification_enabled'] = True
     journal.state['identity']['config']['insight_review_policy'] = 'targeted-v1'
@@ -645,6 +663,43 @@ def test_large_catalog_uses_bounded_decision_request_and_does_not_skip_challenge
         analysis_date=date(2026, 10, 28), catalogs={'operating_quality': expanded},
         caller=caller, journal=journal, ensure_active=lambda: None)
     _, _, questions = caller.jev_calls[0]
-    assert len(questions) <= 128
+    assert len(questions) == 128
     assert 'conflict_E1' in questions
+    # Scheme A: the bounded scan may clear an Insight, and the omission stays auditable.
+    saved = journal.state['insight.jev_verifications']
+    verification, = saved.values()
+    assert verification['risk_level'] == 'jev_clear'
+    assert verification['checked'] == 126 and verification['total'] == len(expanded.evidence)
+    assert verification['candidate_limit'] == 126 and verification['partial_conflict_coverage'] is True
+    assert report.stages['challenge'] == 'skipped'
+
+
+def test_incomplete_decision_answers_block_the_bypass(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    journal.state['identity']['jev_verification_enabled'] = True
+
+    class PartialAnsweringCaller(JevCaller):
+        def call_jev_verification(self, insight_id, insight_state, questions):
+            self.jev_calls.append((insight_id, insight_state, questions))
+            return {'evidence_sufficient': 0.97, 'reasoning_sound': 0.97}, {'id': 'partial', 'model': 'x'}
+
+    caller = PartialAnsweringCaller({})
+    report = run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ',
+        analysis_date=date(2026, 10, 28), catalogs={'operating_quality': catalog()},
+        caller=caller, journal=journal, ensure_active=lambda: None)
+    verification, = journal.state['insight.jev_verifications'].values()
+    assert verification['risk_level'] == 'jev_uncertain' and verification['answers_complete'] is False
     assert report.stages['challenge'] == 'completed'
+
+
+def test_decision_candidate_limit_comes_from_the_frozen_identity(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    journal.state['identity']['jev_verification_enabled'] = True
+    journal.state['identity']['jev_candidate_limit'] = 1
+    caller = JevCaller({'evidence_sufficient': 0.96, 'reasoning_sound': 0.96})
+    run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ',
+        analysis_date=date(2026, 10, 28), catalogs={'operating_quality': catalog()},
+        caller=caller, journal=journal, ensure_active=lambda: None)
+    _, _, questions = caller.jev_calls[0]
+    assert len(questions) == 3
+    assert sum(key.startswith('conflict_') for key in questions) == 1

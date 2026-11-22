@@ -72,6 +72,7 @@ NEW_STUDY_TIMEOUT_SECONDS = 900
 
 def native_identity(request):
     """Freeze the current source, model, transport and Insight policies."""
+    from tradingagents.graph.insight_research import MAX_DECISION_CONFLICT_QUESTIONS
     from tradingagents.llm_clients.structured_output import STRUCTURED_OUTPUT_POLICY
     from tradingagents.research.native_versions import FINANCIAL_DETAIL_POLICY
 
@@ -101,10 +102,13 @@ def native_identity(request):
         "insight_policy": INSIGHT_POLICY,
         "insight_budget_policy": {"structured_repair": 8, "basic_model_attempts": 20, "model_attempts": 29},
         "insight_context_policy": EXPERIMENTAL_INSIGHT_CONTEXT_POLICY if experiment else INSIGHT_CONTEXT_POLICY,
+        **({"challenge_enabled": False} if request.effective_config.get("challenge_enabled") is False else {}),
         "jev_verification_enabled": request.effective_config.get("jev_verification_enabled", False),
         "jev_model": request.effective_config.get("jev_model", "typesafe/jev-1.14"),
         "jev_threshold_clear": request.effective_config.get("jev_threshold_clear", 0.85),
         "jev_threshold_risk": request.effective_config.get("jev_threshold_risk", 0.15),
+        "jev_candidate_limit": request.effective_config.get(
+            "jev_candidate_limit", MAX_DECISION_CONFLICT_QUESTIONS),
         "capability_supplement_policy": capability_supplement_policy(),
     }
 
@@ -237,6 +241,7 @@ class NativeRunner:
         cancellation_token=None,
         checkpoint_guard=None,
         publication_authorizer=None,
+        frozen_fork=None,
         _resources,
         **_kwargs,
     ):
@@ -266,6 +271,31 @@ class NativeRunner:
         identity = (validate_native_resume(self.observer.store, run_id, request)
                     if resume else native_identity(request))
         journal = ResearchJournal(self.observer, identity, require_existing=resume)
+        stop_after_initial = request.effective_config.get("stop_after_initial_insights", False)
+        if stop_after_initial and frozen_fork is not None:
+            raise SemanticConfigError("freeze and fork are mutually exclusive")
+
+        def stage(role, status):
+            self._stage(journal, role, status)
+
+        def model_caller():
+            return self.caller_factory(effective_config=request.effective_config, run_id=run_id,
+                ledger=journal.ledger, cancelled=lambda: token.is_cancelled, deadline=lambda: deadline)
+
+        if frozen_fork is not None:
+            from tradingagents.graph.insight_research import run_insight_downstream
+
+            initial = frozen_fork.prepare(journal, request)
+            record = run_insight_downstream(initial, run_id=run_id, caller=model_caller(), journal=journal,
+                                            ensure_active=active, on_stage=stage)
+            active()
+            return self._publish(record, journal, publication_authorizer)
+        if "experiment_lineage" in journal.state:
+            raise ResearchCheckpointConflict("experiment fork requires its original frozen input")
+        if stop_after_initial and "insight.initial_frozen" in journal.state:
+            from tradingagents.agents.schemas._insight import FrozenInitialInsights
+
+            return FrozenInitialInsights.model_validate(journal.state["insight.initial_frozen"])
         coordinator = None
         from tradingagents.execution.search_budget import SearchBudget
         from tradingagents.execution.search_coordinator import SearchCoordinator
@@ -361,9 +391,6 @@ class NativeRunner:
         from tradingagents.graph.insight_research import run_insight_research
         from tradingagents.research.insights import build_insight_catalog
         from tradingagents.research.native_policy import fact_views
-        factory = self.caller_factory
-        delegate = factory(effective_config=request.effective_config, run_id=run_id, ledger=journal.ledger,
-            cancelled=lambda: token.is_cancelled, deadline=lambda: deadline)
         catalogs = {role: build_insight_catalog(seed, facts=facts)
             for role, facts in fact_views(seed, valuation=True).items()}
         search_record = seed
@@ -391,17 +418,22 @@ class NativeRunner:
             role=role, available_requirements=capability_requirements_frozen)) for role in ROLE_ORDER}
 
         record = run_insight_research(run_id=run_id, ticker=request.ticker, analysis_date=seed.analysis_date,
-            catalogs=catalogs, caller=delegate, journal=journal, ensure_active=active, focus_question=request.research_question,
+            catalogs=catalogs, caller=model_caller(), journal=journal, ensure_active=active, focus_question=request.research_question,
             company_basics=seed.company_basics, foundation_catalog=build_insight_catalog(seed, facts=tuple(
                 f for f in seed.claims if seed.company_basics and f.claim_id in {v.claim_id for v in (
                     *seed.company_basics.introduction, *seed.company_basics.fundamentals, *seed.company_basics.quantitative)})),
-            on_stage=lambda role, status: self._stage(journal, role, status),
+            on_stage=stage, stop_after_initial_insights=stop_after_initial,
             supplement=supplement_insights if coordinator is not None and journal.state['identity'].get('search_research_policy', {}).get('enabled') is not False else None,
             capability=capability_insights if capability_policy is not None else None,
             capability_catalog=capability_cards if capability_policy is not None else None,
             source_gaps=tuple(item for item in seed.limitations if item.startswith('global_gap:') or item.startswith('global_coverage:') and not item.endswith(':available'))
                 + tuple('search_gap:' + g.gap_id for g in seed.search_gaps))
         active()
+        if stop_after_initial:
+            return record
+        return self._publish(record, journal, publication_authorizer)
+
+    def _publish(self, record, journal, publication_authorizer):
         if publication_authorizer is None:
             raise ValueError('native publication requires a lifecycle authorizer')
         entered = False

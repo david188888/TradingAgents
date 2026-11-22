@@ -13,7 +13,7 @@ from tradingagents.agents.schemas._insight import (
     SynthesisProposal,
 )
 from tradingagents.execution.budget import BudgetBucket, BudgetLimitHit
-from tradingagents.execution.model_request import invoke_model_request
+from tradingagents.execution.model_request import invoke_model_request, safe_model_error
 from tradingagents.execution.model_support import global_model_slots, unique_object
 from tradingagents.execution.models import AnalysisCancelled
 from tradingagents.llm_clients import create_llm_client
@@ -175,10 +175,17 @@ class InsightModelCaller:
                     **journal.state.get('insight.model_usage', {}), stage + '.' + phase: entry,
                 })
 
+        request_started = time.monotonic()
+
         def on_error(category, exc):
             if isinstance(exc, (AnalysisCancelled, TimeoutError, ResearchCheckpointConflict)):
                 raise exc
-            raise InsightUnavailable(category) from None
+            journal.put(logical + '.request_error', {
+                **safe_model_error(category, exc),
+                'elapsed_ms': round((time.monotonic() - request_started) * 1000),
+            })
+            # The ledger keeps the tokens; the closed reason keeps the graph from resending.
+            raise InsightUnavailable('response_output_limit' if category == 'output_limit' else category) from None
 
         response_format = ({'type': 'json_schema', 'json_schema': {'name': 'insight_stage', 'schema': schema, 'strict': True}}
             if method == 'json_schema' else {'type': 'json_object'} if method == 'json_mode' else None)
@@ -242,6 +249,15 @@ class InsightModelCaller:
         if any(r.logical_call_id == logical and r.dispatched_at is not None
                for r in self.ledger.records()):
             raise InsightUnavailable('response_unknown')
+
+        # Keep the routed Decisions model in the journal so free and paid verifications
+        # are auditable separately, even when the request later fails.
+        journal.put(logical + '.decisions', {
+            'provider': 'openrouter',
+            'model': model,
+            'questions': len(questions),
+            'conflict_candidates': sum(key.startswith('conflict_') for key in questions),
+        })
 
         token = self.ledger.reserve(
             BudgetBucket.JEV_VERIFICATION,
