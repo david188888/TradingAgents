@@ -972,8 +972,15 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                           if slim else r.model_dump(mode='json') for r in responses],
             'reviewed_targets': [{'ref': i['ref'], 'insight_id': i['insight_id']} for i in review_context['insights']], 'gaps': gaps,
             'sources': catalog_prompt(synthesis_catalog, compact=compact, include_passages=not slim, omit_empty=slim)}
+        synthesis_issues = []
         for phase in ('main', 'repair'):
-            raw = ask('synthesis', context, phase)
+            repair_context = context if phase == 'main' else {
+                **context, 'issues': synthesis_issues,
+                'instruction': ('只重写综合判断本身。引用只能使用已保存观点的编号 [I1]…'
+                                f'[I{len(targets)}]（见 insights 列表），不得引用原始证据 [E…]、'
+                                '来源 [S…] 或数量 [N…] 编号；insight_refs 必须是观点编号。')}
+            raw = ask('synthesis', repair_context, phase)
+            synthesis_issues = []
             try:
                 value = SynthesisProposal.model_validate(raw)
                 aliases = set(targets)
@@ -983,14 +990,19 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                     'evidence_refs': list(value.insight_refs), 'reasoning': value.reasoning,
                     'limitations': value.limitations + '\n' + value.next_check}]}, catalog=final_catalog, role='synthesis', analysis_date=None).items[0]
                 if checked.status != 'accepted':
+                    synthesis_issues = sorted(set(checked.issues))
                     raise ValueError('synthesis_reference_invalid')
                 synthesis = SavedSynthesis(judgement=value.judgement, stance=value.stance,
                     reasoning=value.reasoning, limitations=value.limitations, next_check=value.next_check,
                     insight_ids=checked.fact_ids, reference_ids={key: item.insight_id for key, item in targets.items()})
                 break
             except (ValueError, ValidationError):
+                if not synthesis_issues:
+                    synthesis_issues = ['synthesis_shape_invalid']
                 if journal.state.get(f'insight.failure.synthesis.{phase}') == 'response_unknown':
                     break
+        if synthesis_issues:
+            journal.put('insight.diagnostics.synthesis', synthesis_issues)
         journal.put('insight.synthesis', synthesis.model_dump(mode='json') if synthesis else None)
     if synthesis is None:
         gaps.append('synthesis_unavailable')

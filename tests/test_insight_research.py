@@ -38,6 +38,43 @@ def test_valid_pipeline_rates_without_legacy_valuation_anchor_and_replays(tmp_pa
     assert execute(journal, lambda *a, **k: (_ for _ in ()).throw(AssertionError('replay called model'))) == report
 
 
+def test_synthesis_repair_names_the_rejected_reference_format(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    contexts = []
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'challenge':
+            return response(stage, context, phase=phase)
+        if stage == 'synthesis':
+            contexts.append((phase, context))
+            citation = '[E1]' if phase == 'main' else '[I1]'
+            return {'judgement': f'依据{citation}作有边界的判断。', 'stance': 'neutral',
+                    'insight_refs': ['I1'], 'reasoning': f'依据 {citation}。',
+                    'limitations': '材料有限。', 'next_check': '跟踪披露。'}
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert report.synthesis is not None
+    assert [phase for phase, _ in contexts] == ['main', 'repair']
+    repair = contexts[1][1]
+    assert repair['issues'] == ['reference_unknown']
+    assert '[I1]' in repair['instruction'] and '不得引用原始证据' in repair['instruction']
+
+
+def test_unrepaired_synthesis_records_the_rejected_issues(tmp_path):
+    _, journal, _ = setup(tmp_path)
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'synthesis':
+            return {'judgement': '依据[E1]作判断。', 'stance': 'neutral', 'insight_refs': ['I1'],
+                    'reasoning': '依据 [E1]。', 'limitations': '材料有限。', 'next_check': '跟踪披露。'}
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert report.synthesis is None and 'synthesis_unavailable' in report.gaps
+    assert journal.state['insight.diagnostics.synthesis'] == ['reference_unknown']
+
+
 def test_truncated_specialist_is_not_resent_in_a_repair_round(tmp_path):
     _, journal, _ = setup(tmp_path)
     seen = []
