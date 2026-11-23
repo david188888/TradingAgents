@@ -339,6 +339,42 @@ def test_v2_response_distinguishes_target_from_narrative_citations(tmp_path, mon
     assert caller(journal)('response_event_context', {'assigned': ['I1']}) == {'responses': []}
 
 
+def test_synthesis_is_told_to_cite_only_saved_insight_aliases(tmp_path, monkeypatch):
+    """The synthesis catalog holds I aliases only, so an E/N citation rule would fail every reply."""
+    _, journal, _ = setup(tmp_path)
+    seen = []
+
+    def invoke(**kwargs):
+        seen.append(kwargs['prompt'])
+        kwargs['dispatch']()
+        return SimpleNamespace(content='{"judgement": "x"}')
+
+    monkeypatch.setattr('tradingagents.execution.insight_model.invoke_model_request', invoke)
+    assert caller(journal)('synthesis', {'insights': []}) == {'judgement': 'x'}
+    prompt = seen[0]
+    assert 'Use provided E references for evidence' not in prompt
+    assert 'like [E1], [N1] and [I1]' not in prompt
+    assert 'Cite only the saved Insight aliases [I1]...[Ik]' in prompt
+    assert 'In narrative text cite only saved Insight references like [I1].' in prompt
+
+
+def test_review_stages_keep_the_evidence_citation_rule(tmp_path, monkeypatch):
+    _, journal, _ = setup(tmp_path)
+    seen = []
+
+    def invoke(**kwargs):
+        seen.append(kwargs['prompt'])
+        kwargs['dispatch']()
+        return SimpleNamespace(content='{"reviews": []}')
+
+    monkeypatch.setattr('tradingagents.execution.insight_model.invoke_model_request', invoke)
+    assert caller(journal)('challenge', {'insights': []}) == {'reviews': []}
+    prompt = seen[0]
+    assert 'Use provided E references for evidence and [N1]-style tokens for quantities;' in prompt
+    assert 'In narrative text use bracketed references like [E1], [N1] and [I1].' in prompt
+    assert 'saved Insight aliases' not in prompt
+
+
 def test_saved_v1_prompt_digest_can_resume_without_resending(tmp_path, monkeypatch):
     observer, journal, _ = setup(tmp_path)
     identity = {**journal.state['identity'], 'insight_context_policy': 'insight-handoff-v1'}
