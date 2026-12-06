@@ -44,14 +44,17 @@ and saved V9 run consumers. Keep the regression tests for those contracts.
 
 ## Setup And Commands
 
-Python 3.10 or newer is required. For local work, reuse the existing Conda
-environment named `tradingagents`; do not create a venv unless the user requests
-one. A contributor install with development tooling is:
+Python 3.10 or newer is required. The environment is managed by uv and lives in
+`.venv` at the repository root; do not create a Conda environment. A contributor
+install with all optional dependencies and development tooling is:
 
 ```bash
-conda activate tradingagents
-python -m pip install -e ".[china,web,dev]" --index-url https://pypi.org/simple
+uv sync --all-extras
 ```
+
+Run anything in the project environment with `uv run` (for example
+`uv run pytest -q` or `uv run tradingagents web`). `uv sync` also installs the
+pinned interpreter (see `.python-version`).
 
 Choose validation by change scope using the matrix in
 [CONTRIBUTING.md](CONTRIBUTING.md#scoped-validation). Local changes default to

@@ -7,12 +7,12 @@ current V9 saved-run integrity and unrelated work. Start with [architecture](ARC
 ## Setup
 
 ```bash
-conda activate tradingagents
-python -m pip install -e ".[china,web,dev]" --index-url https://pypi.org/simple
+uv sync --all-extras
 npm --prefix frontend ci
 ```
 
-Reuse the existing Conda environment; only create it if absent. Copy `.env.example` to `.env` on first
+Dependencies live in the repository `.venv` and are managed by `uv sync`; run project commands with
+`uv run` (for example `uv run pytest -q`). Copy `.env.example` to `.env` on first
 setup. The CLI may read `tradingagents.local.json`; Web does not. Credentials and runtime data
 must stay out of commits. Node is for frontend development/builds, not installed-Web runtime.
 

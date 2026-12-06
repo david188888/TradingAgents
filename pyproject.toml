@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tradingagents"
 version = "3.12.0"
-description = "TradingAgents: Multi-Agents LLM Financial Trading Framework"
+description = "Local multi-agent China A-share company research workbench"
 readme = "README.en.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -57,7 +57,7 @@ include = ["tradingagents*", "cli*"]
 
 [tool.setuptools.package-data]
 cli = ["static/*"]
-tradingagents = ["presets/*.yaml", "web/static/*", "web/static/assets/*", "skills/library/*/SKILL.md"]
+tradingagents = ["web/static/*", "web/static/assets/*", "skills/library/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -91,5 +91,5 @@ ignore = ["E501"]
 
 [tool.ruff.lint.isort]
 # Keep multiple aliased names from one module in a single combined import block
-# (e.g. the vendor re-exports in interface.py) instead of one statement per name.
+# (e.g. the vendor re-exports in dataflows) instead of one statement per name.
 combine-as-imports = true
