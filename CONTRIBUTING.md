@@ -41,14 +41,14 @@ Full pytest, all frontend tests and all E2E tests are not required after every o
 
 | Change | Default validation |
 | --- | --- |
-| Documentation or comments only | `python scripts/check_agent_docs.py` for Markdown changes; `git diff --check`. No application tests; the frontend source build rule still applies if `frontend/src/` changes. |
+| Documentation or comments only | `uv run python scripts/check_agent_docs.py` for Markdown changes; `git diff --check`. No application tests; the frontend source build rule still applies if `frontend/src/` changes. |
 | Local Python behavior | Ruff on changed Python files, including tests, plus relevant pytest files or test cases. |
 | Frontend source | Relevant Vitest files for affected behavior plus one `npm --prefix frontend run build`. |
 | Persistence, recovery, API contracts or the research pipeline | Expand regression to affected producers and consumers; run the relevant Playwright specs when a complete browser flow is affected. |
 | Version release or broad shared changes | Broader offline regression for affected layers; use full suites when the impact spans the layer. GitHub publication alone does not require a full run. |
 
 Run `git diff --check` for every change. For a local fix, select explicit test paths or cases,
-for example `python -m pytest tests/test_search_budget.py` or
+for example `uv run pytest tests/test_search_budget.py` or
 `npm --prefix frontend run test -- --run src/hooks/useRunStream.test.ts`.
 Add or adjust tests for meaningful behavior changes and regression gaps; small edits do not
 automatically need new tests. For an agreed retirement, remove tests dedicated to the deleted
@@ -64,10 +64,11 @@ not for every frontend edit. Build already runs TypeScript checks and writes to 
 `tradingagents/web/static/`; include generated changes in the same change. Standalone `typecheck`
 is useful for quick feedback during editing, but is not an additional delivery requirement.
 For Playwright, install Chromium once from `frontend/` with `npx playwright install chromium`,
-build the SPA, and set `TRADINGAGENTS_E2E_PYTHON` when the fixture server's `python` would use
-another environment. Select affected specs; see the [frontend guide](frontend/AGENTS.md).
+build the SPA, and export `TRADINGAGENTS_E2E_PYTHON=$PWD/.venv/bin/python` because the fixture
+server defaults to a bare `python` that the uv setup does not put on `PATH`. Select affected specs;
+see the [frontend guide](frontend/AGENTS.md).
 
-`python -m pytest -m unit` and `python -m pytest -m 'not integration'` select different subsets;
+`uv run pytest -m unit` and `uv run pytest -m 'not integration'` select different subsets;
 many tests have no level marker, and neither selection guarantees offline execution. Inspect
 selected tests before broader runs. Live model/provider checks require explicit authorization;
 the real DeepSeek integration test also requires `TRADINGAGENTS_RUN_LIVE_TESTS=1` and a real key.

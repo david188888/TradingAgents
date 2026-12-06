@@ -78,8 +78,8 @@ scope and exclusions.
 
 For first-time end-to-end setup, install Playwright Chromium from `frontend/`
 with `npx playwright install chromium`, and build the SPA before running tests.
-The fixture server needs the contributor Python environment; set
-`TRADINGAGENTS_E2E_PYTHON` when `python` resolves elsewhere. See
+The fixture server launches `python`, which the uv setup does not put on `PATH`;
+export `TRADINGAGENTS_E2E_PYTHON=$PWD/.venv/bin/python`. See
 [scoped validation](CONTRIBUTING.md#scoped-validation).
 
 The maintained entries are `tradingagents web --port 8765 --open` and
