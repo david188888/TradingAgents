@@ -7,7 +7,7 @@ Do not use this document as evidence of current implementation behavior.
 归档日期：2026-10-04。正文保留编写时的设计、结果和未完成事项；归档不表示全部目标已验收。当前行为与仍待推进的计划见[文档索引](../../README.md)。
 
 > 编写时状态：Proposed — 执行计划，尚未实施。所有 TODO 均为待办，不代表已完成。不要把本文件作为当前实现行为的证据。
-- 创建日期：2026-09-29。上游设计：[催化研究重构设计](../designs/2026-09-28-catalyst-research-redesign.md)（以下简称「设计」）。交互草图：[布局 A](../../superpowers/specs/2026-09-28-catalyst-research-layout.html)。
+- 创建日期：2026-09-29。上游设计：[催化研究重构设计](../designs/2026-09-28-catalyst-research-redesign.md)（以下简称「设计」）。交互草图：[布局 A](../superpowers/specs/2026-09-28-catalyst-research-layout.html)。
 - 代码基线：`bc70a35`。执行前由 P0 的 T01 重新确认。
 - 本文件只做一件事：把设计的 T01–T39 拆成可分派、可验收、可独立完成的工作单元，绑定到 8 个交付 agent。
 - 设计的决策、语义与门槛以设计文档为准。本文件不重复定义语义，只定义「谁做什么、怎么算做完」。
@@ -87,7 +87,7 @@ G 评估与切换 (T33-T39)  ◄── 全部
 
 | ID | 名称 | 负责 T | 主文件区域 | 交付物 |
 | --- | --- | --- | --- | --- |
-| A | baseline | T01–T06 | `docs/superpowers/plans/`、`docs/operations/` | 基线 manifest、案例集、能力可用性矩阵、评估表 |
+| A | baseline | T01–T06 | `docs/archive/superpowers/plans/`、`docs/operations/` | 基线 manifest、案例集、能力可用性矩阵、评估表 |
 | B | contracts | T07、T10–T12 | `tradingagents/execution/models.py`、`web/schemas.py`、`runtime/fingerprint.py`、`frontend/src/api/` | profile 校验、TS wire 镜像、版本判别、fixtures |
 | C | schema | T08、T09（schema 侧） | `tradingagents/agents/schemas/` | 催化产物 canonical schema、invariants、发布/读取 |
 | D | data | T13–T18 | `tradingagents/dataflows/`、`research/` | 腾讯 raw/qfq adapter、事件标准化、冻结底稿 |
@@ -128,7 +128,7 @@ G 评估与切换 (T33-T39)  ◄── 全部
   - 验收：`docs/archive/reviews/2026-09-29-baseline-manifest.md` 存在；`git rev-parse HEAD` 与文中一致；对该文件跑 `git diff --check` 无空白问题，且人工确认无 `sk-` 前缀、无 16 位以上疑似 token 字面量、无带 token 的 URL；失败测试清单可由 `python -m pytest --collect-only -q` 复现。
 - [ ] **T02 案例集**
   - 选设计的 §13.2 的 12 案例（C01–C12），每例记录：ticker、cutoff date、场景标签、必须检查项、**可重放输入的保存位置**。
-  - 验收：`docs/superpowers/plans/eval-cases.json` 存在且 12 条齐全；每条 `cutoff <= 2026-09-29`；每条有 `replay_input_ref` 指向仓库内可重放数据（无凭据）；无一条使用 cutoff 之后才发布的信息作为「历史事实」。
+  - 验收：`docs/archive/superpowers/plans/eval-cases.json` 存在且 12 条齐全；每条 `cutoff <= 2026-09-29`；每条有 `replay_input_ref` 指向仓库内可重放数据（无凭据）；无一条使用 cutoff 之后才发布的信息作为「历史事实」。
 - [ ] **T03 篇幅与重复测量**
   - 测：首屏可见字符数、重复字段、首次找到关键问题耗时、每 run 的 LLM 调用/耗时/token，token 缺失记 `unknown` 不记 0。
   - 验收：`docs/archive/reviews/2026-09-29-baseline-readability.md` 含 ≥3 个真实 run 的测量表，每行有 run_id、字符数、重复字段清单、token 字段含 `unknown` 标记；至少 1 个 run 有 `unknown` usage 记录（证明没有把缺失当 0）。

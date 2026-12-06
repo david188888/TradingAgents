@@ -32,4 +32,4 @@ Do not use this document as evidence of current implementation behavior.
 - [x] 相关自动化验证及静态构建
 - [x] 保存运行桌面核对与当前文档同步
 
-实施核对记录见 [桌面 Reader 验收](../../reviews/2026-10-06-question-first-reader-acceptance.md)。本计划保留设计与任务顺序，不再列为开放计划；当前行为以架构、操作说明和代码为准。文档入口见 [索引](../../README.md)。
+实施核对记录见 [桌面 Reader 验收](../../../reviews/2026-10-06-question-first-reader-acceptance.md)。本计划保留设计与任务顺序，不再列为开放计划；当前行为以架构、操作说明和代码为准。文档入口见 [索引](../../README.md)。

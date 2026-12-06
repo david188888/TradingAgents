@@ -6,8 +6,8 @@ Status: Historical — 2026-10-24 的实现、审查与发布前知识凭证。
 
 ## 交付与进度
 
-[设计](../superpowers/specs/2026-10-23-dual-search-research-design.md)及
-[实施计划](../superpowers/plans/2026-10-23-dual-search-research.md)的任务 1–11 已完成。
+[设计](../archive/superpowers/specs/2026-10-23-dual-search-research-design.md)及
+[实施计划](../archive/superpowers/plans/2026-10-23-dual-search-research.md)的任务 1–11 已完成。
 任务测试名与接口在实施中按实际拥有层调整；原计划保留制定时的命名与步骤，不再是开放待办。
 实现原先保留为未提交工作，本次按用户授权集中形成 v3.7.0 发布提交，不伪造逐任务提交历史。
 

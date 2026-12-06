@@ -13,7 +13,7 @@ Do not use this document as evidence of current implementation behavior.
 - 产品方向、页面 A 和下述有界研究流程已由用户确认；字段命名、预算与分阶段门槛属于本文提出的工程方案，须通过代码评审与实测，不能被描述为已实现效果。
 - 本轮范围：设计文档与交互草图；没有修改产品代码、调用真实研究模型或验证数据端点。
 - 当前系统入口：[文档索引](../../README.md)、[架构](../../../ARCHITECTURE.md)、[契约索引](../../contracts/README.md)。
-- 已选布局：[交互草图](../../superpowers/specs/2026-09-28-catalyst-research-layout.html)，选择 A。草图中的公司、事件与数据全部虚构；HTML 是设计参考，不是生产组件。
+- 已选布局：[交互草图](../superpowers/specs/2026-09-28-catalyst-research-layout.html)，选择 A。草图中的公司、事件与数据全部虚构；HTML 是设计参考，不是生产组件。
 
 ### 阅读导航
 

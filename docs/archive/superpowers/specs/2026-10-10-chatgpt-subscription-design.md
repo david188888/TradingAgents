@@ -5,7 +5,7 @@ Date: 2026-10-10
 
 Do not use this document as evidence of current implementation behavior.
 本设计已实施；官方登录、动态目录及最小真实调用已验证，完整公司研究未验收。
-当前行为见 [订阅配置](../../operations/chatgpt-subscription.md)，
+当前行为见 [订阅配置](../../../operations/chatgpt-subscription.md)，
 历史验收见 [实施记录](../plans/2026-10-11-chatgpt-subscription-implementation.md)。
 
 2026-10-11 决策更新：用户明确允许新 V6 基础研究对订阅普通临时 HTTP

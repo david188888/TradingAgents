@@ -151,9 +151,9 @@ Status: Historical — 2026-10-06 的只读审查快照及待确认建议。Do n
 
 用户已确认使用浏览器草图，并选择：有具体研究问题时，首页先回答该问题，再提供整体与估值/市场背景。
 
-据此制作 [问题优先 Reader 草图](../superpowers/prototypes/2026-10-06-question-first-reader.html)，可比较 A 单栏按需证据与 B 结论/依据并排，并切换报告、证据、研究过程和运行中版式。数字与故障来自本次已保存记录；释义、简短答案及业务链拆解是待评审设计文案。草图不会启动研究、修复服务或发布新研究结论。
+据此制作 [问题优先 Reader 草图](../archive/superpowers/prototypes/2026-10-06-question-first-reader.html)，可比较 A 单栏按需证据与 B 结论/依据并排，并切换报告、证据、研究过程和运行中版式。数字与故障来自本次已保存记录；释义、简短答案及业务链拆解是待评审设计文案。草图不会启动研究、修复服务或发布新研究结论。
 
-用户随后选择 B：结论与证据并排，并要求继续改善阅读体验。已制作 [B2 双栏阅读草图](../superpowers/prototypes/2026-10-06-question-first-reader-b-v2.html)：左侧按问题、回答、依据、疑点与下一步、估值和量化展开；右侧显示当前判断的具体事实、用途、边界和来源。原始字段与校验信息折叠，术语解释沿用当前阅读上下文。
+用户随后选择 B：结论与证据并排，并要求继续改善阅读体验。已制作 [B2 双栏阅读草图](../archive/superpowers/prototypes/2026-10-06-question-first-reader-b-v2.html)：左侧按问题、回答、依据、疑点与下一步、估值和量化展开；右侧显示当前判断的具体事实、用途、边界和来源。原始字段与校验信息折叠，术语解释沿用当前阅读上下文。
 
 B2 默认随左侧阅读位置切换依据，核对右栏时暂停切换；主动选择依据会固定，可手动恢复跟随。右栏可放大阅读，窄屏使用单栏与证据抽屉。研究过程说明各步目的、已保存产物及必要性；运行中布局明确标为示意，不执行真实研究。
 
@@ -173,7 +173,7 @@ B2 默认随左侧阅读位置切换依据，核对右栏时暂停切换；主�
 
 ### B2 确认后的来源核对
 
-用户确认 B2 并要求继续、说明各区域来自哪些 agent 或环节。已整理 [工程规格](../superpowers/specs/2026-10-06-question-first-reader-design.md)，以及保持 B2 布局、加入折叠来源解释的 [B3 草图](../superpowers/prototypes/2026-10-06-question-first-reader-b-v3.html)。
+用户确认 B2 并要求继续、说明各区域来自哪些 agent 或环节。已整理 [工程规格](../archive/superpowers/specs/2026-10-06-question-first-reader-design.md)，以及保持 B2 布局、加入折叠来源解释的 [B3 草图](../archive/superpowers/prototypes/2026-10-06-question-first-reader-b-v3.html)。
 
 读取完整性校验通过的本次 checkpoint，并使用保存的 `native_input`、专项角色、序号与 proposal 复算原 ID，可确认主疑点指向的 `i.bf315a1e6b31de55ad194e9f1c41d50f658cc1eec4fe0b2232d045b516ca15c6` 来自经营质量专项。独立挑战提出 `statement` / `proposed_test`；综合选择 `primary_challenge_id`、提出 `next_check`；v5 主机代码生成局部检查处理结果。不能仅由推断文字判断角色归属。
 
@@ -189,7 +189,7 @@ checkpoint 有五个 `native.model.<stage>.dispatched=true` 标记、五个主�
 
 ### 每个 Agent 的产物回顾补充
 
-用户追加要求：能回顾、检查每个 agent 的输出。已制作 [B4 产物回顾草图](../superpowers/prototypes/2026-10-06-question-first-reader-b-v4.html)，保留已确认的报告布局，增加独立角色视图，以及报告、来源说明和研究过程中的直达入口。
+用户追加要求：能回顾、检查每个 agent 的输出。已制作 [B4 产物回顾草图](../archive/superpowers/prototypes/2026-10-06-question-first-reader-b-v4.html)，保留已确认的报告布局，增加独立角色视图，以及报告、来源说明和研究过程中的直达入口。
 
 本次服务的已发布 Reader record 与通过完整性校验的 checkpoint 中 `native.output.record` 完全一致。三个专项的合法结构化提议合计 9 条假设，独立挑战有 3 条挑战；按保存版本的原规则复算 ID 后，均匹配最终记录。草图使用这些保存文字，分别呈现成立条件、推翻条件、替代解释、绑定事实、专项未知项及完整综合提议。模型提议和 v5 主机生成的最终挑战处理结果分开展示，不反向编写模型输出。
 

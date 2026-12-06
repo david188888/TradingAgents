@@ -2,7 +2,7 @@
 
 - **Status: Historical** — Do not use this document as evidence of current implementation behavior.
 - 日期：2026-10-11。当前行为见 [Reader 架构](../architecture/research-reader.md)。
-- 已确认设计：[A 的流程布局 + C 的画布视觉](../superpowers/specs/2026-10-11-research-flow-design.md)。
+- 已确认设计：[A 的流程布局 + C 的画布视觉](../archive/superpowers/specs/2026-10-11-research-flow-design.md)。
 
 ## 交付与边界
 

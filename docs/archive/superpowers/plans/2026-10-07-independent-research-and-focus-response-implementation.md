@@ -19,5 +19,5 @@ Do not use this document as evidence of current implementation behavior.
 
 完成定义：用户规格不变量成立；普通补充失败、恢复与取消边界测试通过；受影响客户端/报告/角色/计数可核对；文档与生成资源同步；工作区无无关变更。远端发布与旧研究数据改写不属于本计划。
 2026-10-07：S1–S6 已完成本地实现，当前规则见 Web operations / research-record contract。
-验证结果与边界见 [同日验收记录](../../reviews/2026-10-07-independent-research-focus-acceptance.md)。
+验证结果与边界见 [同日验收记录](../../../reviews/2026-10-07-independent-research-focus-acceptance.md)。
 Git 远端发布、服务重启及新增付费模型对照不计入本地交付；历史研究文件保持原样。

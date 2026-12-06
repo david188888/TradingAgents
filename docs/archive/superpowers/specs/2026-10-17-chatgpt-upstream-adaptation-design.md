@@ -6,7 +6,7 @@ Do not use this document as evidence of current implementation behavior.
 
 The user approved the review's ChatGPT adaptations on 2026-10-17 and explicitly
 excluded Release installation-package publishing. The prior review remains a
-historical snapshot; current ownership is in [ChatGPT operations](../../operations/chatgpt-subscription.md).
+historical snapshot; current ownership is in [ChatGPT operations](../../../operations/chatgpt-subscription.md).
 
 ## Scope and alternatives
 

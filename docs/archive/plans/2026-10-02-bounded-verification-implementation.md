@@ -10,7 +10,7 @@ Do not use this document as evidence of current implementation behavior.
 
 Do not use this document as evidence of current implementation behavior.
 
-依据[接口细化](../designs/2026-10-02-bounded-verification-design.md)及已认可的[总体计划](../../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。
+依据[接口细化](../designs/2026-10-02-bounded-verification-design.md)及已认可的[总体计划](../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。
 
 1. canonical 计划模型与 verification 可选范围/绑定字段，保持历史读取兼容；更新 TypeScript mirror。
 2. allowlist 财务/指标条件的纯工具，先以确定性反例确认谓词语义和 cutoff，禁止扩大为全文或自由计算。

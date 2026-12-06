@@ -10,7 +10,7 @@ Do not use this document as evidence of current implementation behavior.
 
 Do not use this document as evidence of current implementation behavior.
 
-对应[实施计划 A 批](../../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。用户已认可阅读样稿并确认 Wind、Tushare、a-stock-data 为现有来源。本记录只覆盖数据和确定性计算，不代表统一研究内核、正式 Reader 或判断质量已经验收。
+对应[实施计划 A 批](../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。用户已认可阅读样稿并确认 Wind、Tushare、a-stock-data 为现有来源。本记录只覆盖数据和确定性计算，不代表统一研究内核、正式 Reader 或判断质量已经验收。
 
 ## 本地改动
 

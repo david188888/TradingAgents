@@ -10,7 +10,7 @@ Do not use this document as evidence of current implementation behavior.
 
 Do not use this document as evidence of current implementation behavior.
 
-这是已认可的[统一研究方案](../../superpowers/specs/2026-09-30-evidence-driven-research-and-reader-proposal.md) C 阶段的接口细化，不改变 research-only、classic 默认或额度。本批交付可直接调用并通过真实 durable journal 恢复的验证模块；不宣称完成整个 C 阶段或三模式生产图迁移。
+这是已认可的[统一研究方案](../superpowers/specs/2026-09-30-evidence-driven-research-and-reader-proposal.md) C 阶段的接口细化，不改变 research-only、classic 默认或额度。本批交付可直接调用并通过真实 durable journal 恢复的验证模块；不宣称完成整个 C 阶段或三模式生产图迁移。
 
 ## 目标与接口
 

@@ -4,8 +4,8 @@ Status: Frozen Design
 
 Do not use this document as evidence of current implementation behavior.
 Implemented scope and remaining limits are recorded in the
-[600418 investigation](../../reviews/2026-10-11-600418-research-investigation.md).
-Current retry behavior belongs in [observability and replay](../../operations/observability-replay.md#原生模型有限网络重试).
+[600418 investigation](../../../reviews/2026-10-11-600418-research-investigation.md).
+Current retry behavior belongs in [observability and replay](../../../operations/observability-replay.md#原生模型有限网络重试).
 
 User-approved scope: retry a failed model request up to three times after the
 initial request, waiting 2, 5, then 10 seconds. Complete declared dependencies

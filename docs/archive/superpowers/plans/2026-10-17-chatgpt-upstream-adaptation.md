@@ -9,7 +9,7 @@ Release package publishing and package-data fixes are excluded. Existing review
 changes are retained. No Git publication, live auth/inference or service restart.
 
 Local implementation and scoped offline verification completed on 2026-10-17;
-see the [validation record](../../reviews/2026-10-17-chatgpt-upstream-adaptation-validation.md).
+see the [validation record](../../../reviews/2026-10-17-chatgpt-upstream-adaptation-validation.md).
 
 1. Complete context and design review. Preserve existing request ledger and
    account ownership; freeze compatibility before dispatch changes.

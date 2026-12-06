@@ -2,7 +2,7 @@
 
 Status: Historical — Do not use this document as evidence of current implementation behavior.
 
-Current behavior is documented in [Web evidence research](../../operations/evidence-research.md)
+Current behavior is documented in [Web evidence research](../../../operations/evidence-research.md)
 and the [documentation index](../../README.md).
 
 Approved scope: the 2026-10-13 specialist-reference-isolation design. Changes

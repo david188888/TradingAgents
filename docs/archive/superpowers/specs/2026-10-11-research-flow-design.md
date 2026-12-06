@@ -2,7 +2,7 @@
 
 - **Status: Frozen Design** — Do not use this document as evidence of current implementation behavior.
 
-日期：2026-10-11。用户已确认 A 布局与 C 视觉组合，并确认本文继续实施；设计审查已通过。当前实现参见 [Reader 架构](../../architecture/research-reader.md)。
+日期：2026-10-11。用户已确认 A 布局与 C 视觉组合，并确认本文继续实施；设计审查已通过。当前实现参见 [Reader 架构](../../../architecture/research-reader.md)。
 
 ## 目标与边界
 

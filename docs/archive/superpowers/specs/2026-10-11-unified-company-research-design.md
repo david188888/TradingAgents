@@ -3,7 +3,7 @@
 - Status: Frozen Design
 - 日期：2026-10-11
 - Do not use this document as evidence of current implementation behavior.
-- 当前行为入口：[文档索引](../../README.md)、[研究操作说明](../../operations/evidence-research.md)、[研究记录契约](../../contracts/research-record.md)。
+- 当前行为入口：[文档索引](../../README.md)、[研究操作说明](../../../operations/evidence-research.md)、[研究记录契约](../../../contracts/research-record.md)。
 - 用户已确认：只有一个研究模式；核心回答投资吸引力；采用一轮定向质询；参考上游默认一轮，但保留本项目的证据约束。
 - 本文记录已批准并完成本地实施的设计决策；当前行为以统一公司研究契约和代码为准。
 

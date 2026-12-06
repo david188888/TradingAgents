@@ -3,7 +3,7 @@
 Status: Historical
 
 Do not use this document as evidence of current implementation behavior.
-现役配置与边界见 [订阅配置](../../operations/chatgpt-subscription.md)，
+现役配置与边界见 [订阅配置](../../../operations/chatgpt-subscription.md)，
 此页保留实现过程和当时验收证据。
 
 依据：[已批准设计](../specs/2026-10-10-chatgpt-subscription-design.md)。

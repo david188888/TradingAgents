@@ -1,12 +1,12 @@
 # DeepSeek／Tavily 双路检索与研究中补证设计
 
 Status: Frozen Design — 用户已书面批准；2026-10-24 实施与离线验收完成。
-冻结时的基线与拟议设计保留作历史，实际交付见[收尾记录](../../reviews/2026-10-24-dual-search-closeout.md)及[现役合同](../../contracts/dual-search-research.md)。
+冻结时的基线与拟议设计保留作历史，实际交付见[收尾记录](../../../reviews/2026-10-24-dual-search-closeout.md)及[现役合同](../../../contracts/dual-search-research.md)。
 
 **Do not use this document as evidence of current implementation behavior.**
 
-当前实现入口：[文档索引](../../README.md)、[统一公司研究](../../contracts/unified-company-research.md)、
-[Web 证据研究](../../operations/evidence-research.md)。本设计面向新 Web 公司研究，旧记录按原策略读取、恢复。
+当前实现入口：[文档索引](../../README.md)、[统一公司研究](../../../contracts/unified-company-research.md)、
+[Web 证据研究](../../../operations/evidence-research.md)。本设计面向新 Web 公司研究，旧记录按原策略读取、恢复。
 
 ## 1. 用户已确认的目标与约束
 

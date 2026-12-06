@@ -8,10 +8,10 @@ Treat §1–§12 as designed intent and §13 as the dated implementation record;
 
 相关现行文档：
 
-- [ARCHITECTURE.md](../../../ARCHITECTURE.md)
-- [A-share data capabilities](../../operations/a-share-data-capabilities.md)
+- [ARCHITECTURE.md](../../../../ARCHITECTURE.md)
+- [A-share data capabilities](../../../operations/a-share-data-capabilities.md)
 - [双路检索设计（历史冻结）](2026-10-23-dual-search-research-design.md)
-- [Insight 协议](../../plans/2026-10-28-insight-protocol-design.md)
+- [Insight 协议](../../../plans/2026-10-28-insight-protocol-design.md)
 
 ## 1. 问题与目标
 
@@ -249,7 +249,7 @@ Gateway 属于 `dataflows/` + `execution/` 协作：适配与规范化在 datafl
 
 1. 补证默认启用（always-on），不新增 `default_config` 开关：每专项上限 2 写在 `graph/insight_research.py`（`CAPABILITY_CALLS_PER_ROLE`）并冻结进 identity，避免为单一常量提前抽象配置面。
 2. 卡片 `max_calls_per_run` 按 **run** 生效：Gateway 用 durable `SUPPLEMENT_CAPABILITIES` attempt（stage=`capability.<role>.<card_id>`）计数，resume 不会重花该卡额度；已释放的预约不计。
-3. 审计读法写进 [Web 研究操作](../../operations/evidence-research.md#evidence-and-workflow)；当时 Audit Center 的 capability/tool 区尚未渲染 gateway 调用，需读 journal 与报告 gaps（§13.4 已改为从 journal 派生渲染）。
+3. 审计读法写进 [Web 研究操作](../../../operations/evidence-research.md#evidence-and-workflow)；当时 Audit Center 的 capability/tool 区尚未渲染 gateway 调用，需读 journal 与报告 gaps（§13.4 已改为从 journal 派生渲染）。
 4. 离线覆盖补齐：capability 回灌按 `native_dimension:` 分流到请求专项（其他专项不可见）、round 重放不重复取数、目录 digest 变化触发 resume 冲突。
 
 ### 13.2 追加能力卡（2026-11-05）
@@ -262,7 +262,7 @@ Gateway 属于 `dataflows/` + `execution/` 协作：适配与规范化在 datafl
 
 ### 13.3 Live 验收与修订（2026-11-05）
 
-1. Task 6 已执行一次真实 V9 run（002130，deepseek-flash，762 s 完成）：补证基础设施按设计工作，但 4 次 `disclosure_search` 全部空结果，暴露出整串标题匹配缺陷。详见 [验收备忘](../../reviews/2026-11-05-capability-supplement-live-acceptance.md)。
+1. Task 6 已执行一次真实 V9 run（002130，deepseek-flash，762 s 完成）：补证基础设施按设计工作，但 4 次 `disclosure_search` 全部空结果，暴露出整串标题匹配缺陷。详见 [验收备忘](../../../reviews/2026-11-05-capability-supplement-live-acceptance.md)。
 2. 已按备忘修复：CNINFO `searchkey` 服务端标题检索 + 查询归一化 + 最长词降级 + 关闭高亮；卡片 `query` 收窄为 1–3 个标题关键词。
 3. 修复后用同一批真实 query 回归：进展公告、董事会决议、翌日披露报表、股东会决议、乐庭智联均能入证；`股价异常波动公告` 因标题无对应词仍为 typed 空结果。
 4. 第二次 live 验收已完成（2026-11-05，用户授权）：能力请求改用标题关键词，3 次调用入证 17 条 capability 事实（经营视图 16 条、事件视图 1 条），并支撑一条 accepted Insight；报告仅剩 `capability_use_search_path`/`capability_budget_exhausted`/`capability_role_limit` 缺口。详见验收备忘。
@@ -278,5 +278,5 @@ Gateway 属于 `dataflows/` + `execution/` 协作：适配与规范化在 datafl
 1. 两次 live 验收的 challenge 阶段均失败：第一次 7 条 review 只有 3 条有效，第二次 9 条全部 `unreviewed`。模型有返回、但 review 校验失败且此前没有原因落盘。
 2. 已在 `graph/insight_research.py` 记录 `insight.diagnostics.challenge`（`target_unknown` / `blank_text` / `numeric_literal_unbound` / `review_shape_invalid` / `target_missing` / `duplicate_target` 等安全原因码，不保存原文），并在 challenge prompt 约束：每个 I 引用恰好一条 review、不引入新数字（用 `[N]` token 或省略）、只引用已给 E 引用。
 3. 已加一次**有界 review repair**：首轮后仅对未覆盖/重复 target 追加一次 `challenge` repair 调用（复用现有 `STRUCTURED_REPAIR` 预算与“只重试失败项”语义），repair 成功则清除重复，仍失败记 `repair_unresolved`；未知派发结果（response_unknown）不会变成新的 repair 尝试。
-4. 已执行一次 live 诊断 run（2026-11-05，`run_20261105T123620116834Z_533734b4`）：13 条 accepted Insight、13 条 review；首轮 3 条因 `numeric_literal_unbound` 被拒（I4/I8/I12），有界 repair 修复 I8/I12，仅 I4 残留 `repair_unresolved`，challenge 因 1/13 未审阅仍 failed。根因是 review 文本中的阿拉伯数字/日期未绑定 `[N]`；已加针对性 repair instruction 与 challenge prompt 约束（禁止阿拉伯数字，改用中文数字或保存的 `[N]` token）。详见 [诊断记录](../../reviews/2026-11-05-challenge-review-diagnostics.md)。
+4. 已执行一次 live 诊断 run（2026-11-05，`run_20261105T123620116834Z_533734b4`）：13 条 accepted Insight、13 条 review；首轮 3 条因 `numeric_literal_unbound` 被拒（I4/I8/I12），有界 repair 修复 I8/I12，仅 I4 残留 `repair_unresolved`，challenge 因 1/13 未审阅仍 failed。根因是 review 文本中的阿拉伯数字/日期未绑定 `[N]`；已加针对性 repair instruction 与 challenge prompt 约束（禁止阿拉伯数字，改用中文数字或保存的 `[N]` token）。详见 [诊断记录](../../../reviews/2026-11-05-challenge-review-diagnostics.md)。
 5. 验证 run 已完成（2026-11-05，`run_20261105T124829911739Z_e4d054cd`，523 s）：**challenge 阶段 completed、诊断码 0 条**，11 条 review 全部有效（10 challenged + 1 no_counterevidence），无需 repair 即可完成；另有一个独立的 response 阶段失败（`response_operating_quality_unresolved`），不属于本次 challenge 修复范围。

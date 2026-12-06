@@ -24,9 +24,9 @@ Do not use this document as evidence of current implementation behavior.
 | 提交 | 内容 |
 | --- | --- |
 | `a832ac3` / `bc70a35` | `.claude/settings.json`、`.codex/config.toml`、`.gitignore`、`CLAUDE.md`、`docs/README.md` |
-| `ca90f27` | 新增 `docs/superpowers/specs/*`（设计 + 布局草图）、`docs/archive/plans/2026-09-29-catalyst-research-task-plan.md` |
+| `ca90f27` | 新增 `docs/archive/superpowers/specs/*`（设计 + 布局草图）、`docs/archive/plans/2026-09-29-catalyst-research-task-plan.md` |
 
-**结论：落后的 2 个提交不含任何 `tradingagents/`、`cli/`、`frontend/` 产品代码。** 产品代码基线与 `bc70a35` 一致，因此 T01–T06 的代码结论对 `main` 同样成立。**但本 worktree 不含 `docs/superpowers/`**，所以本 agent 的交付目录需自建（已建）。合回时不会产生 spec 目录冲突。
+**结论：落后的 2 个提交不含任何 `tradingagents/`、`cli/`、`frontend/` 产品代码。** 产品代码基线与 `bc70a35` 一致，因此 T01–T06 的代码结论对 `main` 同样成立。**但本 worktree 不含 `docs/archive/superpowers/`**，所以本 agent 的交付目录需自建（已建）。合回时不会产生 spec 目录冲突。
 
 **未验证**：`main` 上是否有其他 agent 的并行改动会在合回时移动 HEAD。合回前需重跑 `git rev-parse HEAD`。
 

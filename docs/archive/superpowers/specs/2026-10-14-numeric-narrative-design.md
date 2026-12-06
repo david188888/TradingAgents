@@ -3,8 +3,8 @@
 - **Status: Frozen Design**
 - 日期：2026-10-14。
 - **Do not use this document as evidence of current implementation behavior.**
-- 用户已于2026-10-14确认整链范围、批准本设计并授权本地实施；未授权Git发布或真实模型试验。现役实现见[数值合同](../../contracts/numeric-narrative.md)，本稿保留批准时的设计边界。
-- 来源：[工程诊断核查](../../reviews/2026-10-14-external-engineering-diagnosis-verification.md)。现役合同见[统一公司研究](../../contracts/unified-company-research.md)。
+- 用户已于2026-10-14确认整链范围、批准本设计并授权本地实施；未授权Git发布或真实模型试验。现役实现见[数值合同](../../../contracts/numeric-narrative.md)，本稿保留批准时的设计边界。
+- 来源：[工程诊断核查](../../../reviews/2026-10-14-external-engineering-diagnosis-verification.md)。现役合同见[统一公司研究](../../../contracts/unified-company-research.md)。
 
 ## 目标与成功边界
 

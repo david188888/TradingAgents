@@ -108,6 +108,6 @@ both original runs, and has a stricter six-SDK-attempt ceiling. It validates the
 repaired model pipeline; it does not prove live provider availability or
 comparative research accuracy.
 
-The [dated acceptance review](../../reviews/2026-10-04-web-final-acceptance.md)
+The [dated acceptance review](../../../reviews/2026-10-04-web-final-acceptance.md)
 records the completed local checks, all three real trials and their remaining
 research-quality limitations.

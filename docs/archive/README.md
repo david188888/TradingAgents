@@ -2,7 +2,8 @@
 
 - **Status: Historical** — 历史设计与交付记录，**不是当前实现行为的证据**。当前行为以代码、passing tests 和 [当前状态文档索引](../README.md) 为准。
 
-`docs/plans/`、`docs/reviews/`、`docs/superpowers/` 与本目录保留历史材料。
+`docs/plans/`、`docs/reviews/` 与本目录（含 `superpowers/`）保留历史材料。
+`superpowers/`（设计与实施计划、HTML 原型）原位于 `docs/superpowers/`，2026-12-06 移入本目录；更早文档正文里出现的 `docs/superpowers/` 字样指的就是这批材料。
 本页提供这些材料的导航；旧路径保留，不要求读者先读完历史再了解项目。
 当前状态的导航入口是 [docs/README.md](../README.md)。
 
@@ -67,40 +68,40 @@
 
 ## Designs And Plans
 
-`docs/superpowers/specs/` 与 `docs/superpowers/plans/` — 已交付或已冻结的设计与实施计划。
+`superpowers/specs/` 与 `superpowers/plans/`（本目录下）— 已交付或已冻结的设计与实施计划。
 它们描述当时的范围与约束；当前行为属于对应的契约与运维页面。
 
 - [架构审查整改状态与待办（2026-10-21）](../plans/2026-10-21-review-remediation-backlog.md)：F03–F05、F07 与批次模型迁移的状态快照、依赖、待办和验收条件，含 F02 剩余边界。
 - [V8 evidence reasoning proposal](../plans/2026-10-17-evidence-reasoning-architecture-v8.md): 六阶段提案；预算、接口和额外调试运行仍有待确认项。
-- [DeepSeek／Tavily 双路检索设计](../superpowers/specs/2026-10-23-dual-search-research-design.md) 与 [实施计划](../superpowers/plans/2026-10-23-dual-search-research.md): 设计与计划已于 2026-10-24 完成实现和离线验收；保留冻结基线，现役行为见双路搜索合同。
-- [ChatGPT upstream adaptation design](../superpowers/specs/2026-10-17-chatgpt-upstream-adaptation-design.md) and [implementation plan](../superpowers/plans/2026-10-17-chatgpt-upstream-adaptation.md): 显式推理参数与令牌刷新韧性；用户明确排除安装包发布。
+- [DeepSeek／Tavily 双路检索设计](superpowers/specs/2026-10-23-dual-search-research-design.md) 与 [实施计划](superpowers/plans/2026-10-23-dual-search-research.md): 设计与计划已于 2026-10-24 完成实现和离线验收；保留冻结基线，现役行为见双路搜索合同。
+- [ChatGPT upstream adaptation design](superpowers/specs/2026-10-17-chatgpt-upstream-adaptation-design.md) and [implementation plan](superpowers/plans/2026-10-17-chatgpt-upstream-adaptation.md): 显式推理参数与令牌刷新韧性；用户明确排除安装包发布。
 
-- [Plain-language report design](../superpowers/specs/2026-10-15-plain-language-report-design.md) and [stage output review design](../superpowers/specs/2026-10-15-stage-output-review-design.md): 白话解读补充与可独立阅读的阶段产出。
-- [ChatGPT recovery and sidebar design](../superpowers/specs/2026-10-14-chatgpt-sidebar-recovery-design.md)
-- [Numeric narrative design](../superpowers/specs/2026-10-14-numeric-narrative-design.md) and [implementation record](../superpowers/plans/2026-10-14-numeric-narrative-implementation.md)
-- [Unified company research design](../superpowers/specs/2026-10-11-unified-company-research-design.md) and [implementation record](../superpowers/plans/2026-10-11-unified-company-research-implementation.md)
-- [Research flow and adjacent detail design](../superpowers/specs/2026-10-11-research-flow-design.md) and [execution plan](../superpowers/plans/2026-10-11-research-flow-ui.md)
-- [Audit readability design](../superpowers/specs/2026-10-12-audit-readability-design.md)
-- [ChatGPT subscription design](../superpowers/specs/2026-10-10-chatgpt-subscription-design.md) and [implementation record](../superpowers/plans/2026-10-11-chatgpt-subscription-implementation.md)
-- [Native retry and official PDF recovery design](../superpowers/specs/2026-10-11-native-model-retry-design.md)
-- [Independent research and focus-response design](../superpowers/specs/2026-10-07-independent-research-and-focus-response-design.md) and [implementation plan](../superpowers/plans/2026-10-07-independent-research-and-focus-response-implementation.md)
-- [Question-first dual-column Reader design](../superpowers/specs/2026-10-06-question-first-reader-design.md) and [completed implementation plan](../superpowers/plans/2026-10-06-question-first-reader-implementation.md)
-- [Web unified evidence research design](../superpowers/specs/2026-10-04-web-final-design.md) and [implementation plan](../superpowers/plans/2026-10-04-web-final-implementation.md): Web-only 迁移，人工阅读与对比质量验收仍未完成。
-- [Company report delivery design](../superpowers/specs/2026-10-13-company-report-delivery-design.md) and [implementation plan](../superpowers/plans/2026-10-13-company-report-delivery.md)
-- [Specialist reference isolation design](../superpowers/specs/2026-10-13-specialist-reference-isolation-design.md) and [implementation plan](../superpowers/plans/2026-10-13-specialist-reference-isolation.md)
-- [Luna company research E2E repair design](../superpowers/specs/2026-10-13-luna-e2e-research-design.md): 遗留的真实合成失败记录在上面的 E2E 调查。
-- [Evidence-driven research and Reader design](../superpowers/specs/2026-09-30-evidence-driven-research-and-reader-proposal.md) and [implementation plan](../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)
-- [Frozen evaluation criteria](../superpowers/plans/eval-table-frozen.md) and [case inputs](../superpowers/plans/eval-cases.json): 冻结的对比协议，非已完成的评估结果。
-- [Catalyst research layout prototype](../superpowers/specs/2026-09-28-catalyst-research-layout.html)
+- [Plain-language report design](superpowers/specs/2026-10-15-plain-language-report-design.md) and [stage output review design](superpowers/specs/2026-10-15-stage-output-review-design.md): 白话解读补充与可独立阅读的阶段产出。
+- [ChatGPT recovery and sidebar design](superpowers/specs/2026-10-14-chatgpt-sidebar-recovery-design.md)
+- [Numeric narrative design](superpowers/specs/2026-10-14-numeric-narrative-design.md) and [implementation record](superpowers/plans/2026-10-14-numeric-narrative-implementation.md)
+- [Unified company research design](superpowers/specs/2026-10-11-unified-company-research-design.md) and [implementation record](superpowers/plans/2026-10-11-unified-company-research-implementation.md)
+- [Research flow and adjacent detail design](superpowers/specs/2026-10-11-research-flow-design.md) and [execution plan](superpowers/plans/2026-10-11-research-flow-ui.md)
+- [Audit readability design](superpowers/specs/2026-10-12-audit-readability-design.md)
+- [ChatGPT subscription design](superpowers/specs/2026-10-10-chatgpt-subscription-design.md) and [implementation record](superpowers/plans/2026-10-11-chatgpt-subscription-implementation.md)
+- [Native retry and official PDF recovery design](superpowers/specs/2026-10-11-native-model-retry-design.md)
+- [Independent research and focus-response design](superpowers/specs/2026-10-07-independent-research-and-focus-response-design.md) and [implementation plan](superpowers/plans/2026-10-07-independent-research-and-focus-response-implementation.md)
+- [Question-first dual-column Reader design](superpowers/specs/2026-10-06-question-first-reader-design.md) and [completed implementation plan](superpowers/plans/2026-10-06-question-first-reader-implementation.md)
+- [Web unified evidence research design](superpowers/specs/2026-10-04-web-final-design.md) and [implementation plan](superpowers/plans/2026-10-04-web-final-implementation.md): Web-only 迁移，人工阅读与对比质量验收仍未完成。
+- [Company report delivery design](superpowers/specs/2026-10-13-company-report-delivery-design.md) and [implementation plan](superpowers/plans/2026-10-13-company-report-delivery.md)
+- [Specialist reference isolation design](superpowers/specs/2026-10-13-specialist-reference-isolation-design.md) and [implementation plan](superpowers/plans/2026-10-13-specialist-reference-isolation.md)
+- [Luna company research E2E repair design](superpowers/specs/2026-10-13-luna-e2e-research-design.md): 遗留的真实合成失败记录在上面的 E2E 调查。
+- [Evidence-driven research and Reader design](superpowers/specs/2026-09-30-evidence-driven-research-and-reader-proposal.md) and [implementation plan](superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)
+- [Frozen evaluation criteria](superpowers/plans/eval-table-frozen.md) and [case inputs](superpowers/plans/eval-cases.json): 冻结的对比协议，非已完成的评估结果。
+- [Catalyst research layout prototype](superpowers/specs/2026-09-28-catalyst-research-layout.html)
 
 ## Prototypes
 
-`docs/superpowers/prototypes/` — 合成设计材料，不是运行结果。
+`superpowers/prototypes/` — 合成设计材料，不是运行结果。
 
-- [Unified Reader prototype](../superpowers/prototypes/2026-09-30-unified-research-reader.html)
-- [Sample metric generator](../superpowers/prototypes/reader_sample_metrics.py) and [sample metrics](../superpowers/prototypes/reader_sample_metrics.json)
-- [Question-first Reader prototype](../superpowers/prototypes/2026-10-06-question-first-reader.html) and [B2/B3/B4 designs](../superpowers/prototypes/2026-10-06-question-first-reader-b-v2.html), [B3 preview](../superpowers/prototypes/2026-10-06-question-first-reader-b-v3.html) and [B4 Agent review](../superpowers/prototypes/2026-10-06-question-first-reader-b-v4.html)
-- [Research flow previews](../superpowers/prototypes/2026-10-11-research-flow-preview.html) and [preview v2](../superpowers/prototypes/2026-10-11-research-flow-preview-v2.html)
+- [Unified Reader prototype](superpowers/prototypes/2026-09-30-unified-research-reader.html)
+- [Sample metric generator](superpowers/prototypes/reader_sample_metrics.py) and [sample metrics](superpowers/prototypes/reader_sample_metrics.json)
+- [Question-first Reader prototype](superpowers/prototypes/2026-10-06-question-first-reader.html) and [B2/B3/B4 designs](superpowers/prototypes/2026-10-06-question-first-reader-b-v2.html), [B3 preview](superpowers/prototypes/2026-10-06-question-first-reader-b-v3.html) and [B4 Agent review](superpowers/prototypes/2026-10-06-question-first-reader-b-v4.html)
+- [Research flow previews](superpowers/prototypes/2026-10-11-research-flow-preview.html) and [preview v2](superpowers/prototypes/2026-10-11-research-flow-preview-v2.html)
 
 ## Legacy Archive
 

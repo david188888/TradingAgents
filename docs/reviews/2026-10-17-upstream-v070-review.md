@@ -10,7 +10,7 @@ Do not use this document as evidence of current implementation behavior.
 
 后续用户决定（2026-10-17）：不需要 Release 安装包发布，排除对应流程和资源修复；同意其余
 分流意见并继续 ChatGPT 参数传递、刷新韧性的适配。下文保留原评审建议，实施边界见
-[适配设计](../superpowers/specs/2026-10-17-chatgpt-upstream-adaptation-design.md)。
+[适配设计](../archive/superpowers/specs/2026-10-17-chatgpt-upstream-adaptation-design.md)。
 这两项随后完成本地实现与离线回归，见[验收记录](2026-10-17-chatgpt-upstream-adaptation-validation.md)；尚未重启服务或发布。
 
 ## 结论与第一性原理

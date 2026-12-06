@@ -4,7 +4,7 @@ Status: Frozen Design — 已确认并于 2026-10-07 完成桌面实施；保留
 
 Do not use this document as evidence of current implementation behavior.
 
-当前行为见 [Reader 架构](../../architecture/research-reader.md)、[研究操作](../../operations/evidence-research.md)及[实施核对](../../reviews/2026-10-06-question-first-reader-acceptance.md)。本文是设计依据，不再作为待实施提案。
+当前行为见 [Reader 架构](../../../architecture/research-reader.md)、[研究操作](../../../operations/evidence-research.md)及[实施核对](../../../reviews/2026-10-06-question-first-reader-acceptance.md)。本文是设计依据，不再作为待实施提案。
 
 用户已于 2026-10-06 确认 [B2 阅读草图](../prototypes/2026-10-06-question-first-reader-b-v2.html)，并要求继续、简明解释各区域来自哪些 agent 或代码环节。本规格将已确认的视觉方向转为工程边界；当前生产行为仍以代码、ARCHITECTURE.md 和 operations 文档为准。
 
@@ -190,7 +190,7 @@ Do not use this document as evidence of current implementation behavior.
 
 ## 9. 依据
 
-- [第一性原理审查](../../reviews/2026-10-06-reader-process-first-principles-review.md)：实测页面、正文失败与审计缺陷。
+- [第一性原理审查](../../../reviews/2026-10-06-reader-process-first-principles-review.md)：实测页面、正文失败与审计缺陷。
 - `tradingagents/graph/native_research.py`：专项、挑战、条件执行、综合与主疑点选择规则。
 - `tradingagents/research/minimum_evidence.py`：局部核查与经济问题的边界。
 - `tradingagents/execution/native_runner.py`、`native_model.py`、`runtime/catalyst_checkpoint.py`：原生版本、角色事件、授权与恢复。

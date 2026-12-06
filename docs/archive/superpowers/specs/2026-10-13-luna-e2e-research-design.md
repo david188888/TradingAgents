@@ -3,7 +3,7 @@
 Status: Historical — Do not use this document as evidence of current implementation behavior.
 
 Current behavior belongs to the unified research contract and Web evidence operations;
-the [E2E investigation](../../reviews/2026-10-13-luna-e2e-offline-diagnosis.md) records the
+the [E2E investigation](../../../reviews/2026-10-13-luna-e2e-offline-diagnosis.md) records the
 remaining real synthesis failure and the user's zero-call offline diagnosis boundary.
 
 The user approved timestamped intraday prices, a cautious overall judgement when
