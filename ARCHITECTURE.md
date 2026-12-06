@@ -14,8 +14,13 @@ flowchart LR
   UI[React workbench] --> W[Web API and scheduler]
   W --> E
   E --> D[Qualified sources and frozen facts]
-  D --> K[V9 Insight research]
-  K --> P[Validated report and publication barrier]
+  D --> K[Isolated specialist Insights]
+  K --> C[Bounded supplements<br/>capability catalog · dual search]
+  C -->|only affected specialists reopen| K
+  K --> V[Decision verification]
+  V -->|Insights needing challenge| H[Challenge and author reply]
+  V --> P[Synthesis and publication barrier]
+  H --> P
   P --> S[Durable run store]
   S --> R[Insight Reader and Markdown]
 ```

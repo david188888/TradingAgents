@@ -5,10 +5,10 @@ Status: Current
 CLI and Web execute the same V9 Insight workflow. Only A-share common stocks and company research are supported. Older multi/bear debate, catalyst executors and V1–V8 reading/recovery are removed; user files are never migrated or deleted automatically.
 
 ```bash
-conda activate tradingagents
-tradingagents analyze --ticker 002130 --show
-tradingagents analyze --ticker 600519 --focus "经营现金流是否支持利润增长？" --output report.md
-tradingagents analyze --resume RUN_ID
+# First setup: uv sync --all-extras
+uv run tradingagents analyze --ticker 002130 --show
+uv run tradingagents analyze --ticker 600519 --focus "经营现金流是否支持利润增长？" --output report.md
+uv run tradingagents analyze --resume RUN_ID
 ```
 
 The default cutoff is today's Asia/Shanghai date. `--date YYYY-MM-DD` explicitly sets the research cutoff; future dates are rejected, as in Web. `--provider`, `--quick-model`, `--deep-model` and `--language Chinese|English` override local JSON, which overrides environment-backed defaults. Selecting another provider selects that provider's catalog defaults when available; providers without catalog defaults require explicit model IDs.

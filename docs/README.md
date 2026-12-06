@@ -15,6 +15,7 @@ Read only what your task needs:
 
 - [Research contract](contracts/research-record.md): evidence/numeric boundaries, V9 search budgets, publication and Reader; [canonical source map](contracts/README.md).
 - [Data capabilities](operations/a-share-data-capabilities.md): native source routing, qualification and supplemental-source limits.
+- [Wind integration](integrations/wind.md): optional Wind AIFin Market risk metrics, local CLI setup and configuration.
 - [ChatGPT accounts](operations/chatgpt-subscription.md): sign-in, catalog, failure handling and credential ownership.
 - [Observability and replay](operations/observability-replay.md): safe diagnostics, event recovery and saved-run replay.
 - [CLI research](operations/cli-research.md): terminal configuration, preflight, non-interactive JSONL, Markdown export and V9 resume.

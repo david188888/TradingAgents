@@ -9,27 +9,28 @@
 [![观看 TradingAgents 24 秒演示](https://david188888.github.io/images/tradingagents-demo-poster-20261008.jpg)](https://david188888.github.io/videos/tradingagents-demo-20261008.mp4)
 
 24 秒演示：英文旁白与字幕，展示保存的历史研究样例（2026-10-06）；点击封面播放。
+这是 `2026-10-06` 录制的**历史界面样例**，早于 V9 能力目录、决策核验（Decider Flash / Jev）与分阶段模型等更新；界面与流程以当前版本为准。
 
 ## 项目亮点
 
-- **A 股证据链**：整合公开公司资料、官方披露、财务与行情，保留来源、时点和覆盖限制。
-- **有分工的多 Agent 研究**：经营、事件、市场专项独立提出 Insight，每条只需观点、证据引用、推理理由、反证或局限。需要质疑的观点最多经过一轮质疑与回应，再由综合 Agent 权衡依据。各专项、质疑与综合可分别指定 Provider 与模型，避免单一模型视角。程序管理数字、引用与有效版本。
-- **当前资料与证据引用**：新研究采用当前可得资料；模型选择短证据编号和数值标记，程序解析到保存的来源与片段。未发现有效反证、未审阅和审阅失败分别记录。
-- **决策核验**：配置 OpenRouter 密钥后，新研究默认使用 Perplexity Decider Flash 核验证据、推理与冲突，达标观点跳过质疑。调用失败时切换备用模型，两者均失败则结束研究。可手动关闭，见 [Web 操作](docs/operations/evidence-research.md)。
-- **双路联网补证**：新闻、行业、政策与竞争材料由 DeepSeek/Tavily 配合检索；身份和量化数据优先使用专用接口，失败后按缺失字段补搜。材料合格后才进入研究，分析中按缺口有限补证并复核相关判断。详见[双路搜索](docs/contracts/dual-search-research.md)。
-- **可追溯的研究阅读**：研究进行中即可查看各环节通过校验的保存产物、事实与来源，阶段提议与最终结论明确区分；Reader 与 Markdown 使用同一保存记录，阅读不重新取数或调用模型。
-- **公司报告持续交付**：基础资料和合格观点独立保留；坏条目只修复一次，不拖累同组观点。综合依据无效时暂不评级；缺少特定估值指标不再自动否决综合 Agent 的判断，但资料缺口必须明示。
-- **数值片段可核查**：数字由程序计算和渲染，保留主体、单位、期间与来源。未绑定的数量不能作为通过核验的输出；引用和计算通过不等于经济推断已被证明。详见[研究合同](docs/contracts/research-record.md#insight-first-v9)。
-- **通俗阅读**：Web 报告完成后独立生成并保存通俗解读，未覆盖或失败时保留原文；解读覆盖率不参与研究验收，阅读本身不触发生成。详见[阅读边界](docs/contracts/report-explanation.md)。
+- **A 股证据链与可核查数值**：身份与量化数据优先使用专用公开接口，交易日历按官方月历→指数日期与通达信见证→Tushare 备源的顺序核对，来源、时点与覆盖限制随证据保留。模型只挑选短证据编号和数值标记，引用由程序解析，数值由程序计算并按主体、单位、期间与来源确定性渲染；未绑定的数量不能通过核验。详见[A 股数据能力](docs/operations/a-share-data-capabilities.md)与[研究合同](docs/contracts/research-record.md#insight-first-v9)。
+- **隔离分工的多 Agent V9 研究与分阶段模型路由**：经营、事件、市场专项各自独立提案，互不读取他人草稿；需要质疑的观点最多经过一轮质疑与回应，再由综合 Agent 权衡依据与反证。专项、质疑、综合等阶段可分别指定供应商、模型与思考／推理强度，除默认 DeepSeek 与 ChatGPT 订阅外，还支持 OpenAI、Anthropic、Google、xAI、阿里云百炼、通义千问、智谱、MiniMax、腾讯混元、小米 MiMo、OpenRouter、Azure 与 Ollama，避免单一模型视角。
+- **受限补证：结构化能力目录 + 双路联网搜索**：专项 Agent 可在证据缺口明确时请求结构化能力目录——CNINFO 公告检索、股东户数、互动问答、估值历史、北向资金、龙虎榜、增减持、一致预期，以及本机配置后的 Wind 风险指标；该通道独立于联网搜索开关，失败或拒绝会作为类型化缺口保留。新闻、行业、政策与竞争材料则由 DeepSeek/Tavily 双路检索。补证有轮次与调用预算，结果合格后才重开受影响专项。详见[双路搜索](docs/contracts/dual-search-research.md)。
+- **决策核验与可追溯阅读**：配置 `OPENROUTER_API_KEY` 后，新研究默认用 Perplexity Decider Flash 核验证据、推理与冲突，主备模型依次尝试，达标观点跳过质疑；核验无法完成时研究不进入综合。Web Reader、审计中心、独立通俗解读与 Markdown 共用同一份保存记录，研究中即可查看各环节通过校验的产物，阅读不重新取数或调用模型。详见 [Web 操作](docs/operations/evidence-research.md)与[阅读边界](docs/contracts/report-explanation.md)。
+- **稳健交付与本地边界**：基础资料与合格观点独立保留，坏条目只修复一次、不拖累同组观点；综合依据不足时暂不评级，资料缺口必须明示。CLI 与 Web 共用同一个 V9 执行器，Web 支持批量公司与断点恢复。产品只做本地研究：Web 仅绑定 `127.0.0.1`，运行记录保存在 `~/.tradingagents/`，不生成订单或目标仓位。
 
 ## 整体架构与 Agent 设计
 
 ```mermaid
 flowchart LR
     A[公开数据源] --> B[资格校验与证据冻结]
-    B --> C[证据研究内核]
-    C --> D[本地运行与研究记录]
-    D --> E[Web Reader 与 Markdown]
+    B --> C[隔离专项 Insight<br/>经营 · 事件 · 市场]
+    C --> D[有限补证<br/>能力目录 · 双路搜索]
+    D -->|仅重开受影响专项| C
+    C --> E[决策核验<br/>Decider Flash / Jev]
+    E -->|需质疑的观点| F[独立质疑与回应]
+    F --> G[综合判断与本地持久化]
+    G --> H[Web Reader · 审计 · Markdown]
 ```
 
 | 角色／层 | 职责 |
@@ -49,19 +50,17 @@ flowchart LR
 ```bash
 git clone https://github.com/david188888/TradingAgents.git
 cd TradingAgents
-# 已有 tradingagents Conda 环境时直接复用。
-# 仅首次且环境不存在时：conda create -n tradingagents python=3.13
-conda activate tradingagents
-python -m pip install -e ".[china,web]" --index-url https://pypi.org/simple
+# 环境由 uv 管理（uv sync 会自动装 Python 3.13.18 与全部依赖）
+uv sync --all-extras
 
 cp .env.example .env
 # 在 .env 中填写 DEEPSEEK_API_KEY；双路搜索另配 TAVILY_API_KEY。
 # 研究模型也可启动后选择 ChatGPT 订阅并登录。
 
-tradingagents web --port 8765 --open
+uv run tradingagents web --port 8765 --open
 ```
 
-安装命令显式使用官方 PyPI，避免镜像访问异常。V9 使用通达信日线包核对交易日历，无需安装 mootdx。既有环境修复见 [A 股数据能力](docs/operations/a-share-data-capabilities.md)。
+依赖由 `uv.lock` 锁定到官方 PyPI 源，避免镜像差异。V9 使用通达信日线包核对交易日历，无需安装 mootdx。既有环境修复见 [A 股数据能力](docs/operations/a-share-data-capabilities.md)。
 
 订阅登录后，模型列表随账户官方目录更新；权限和额度由官方服务确认。详见 [ChatGPT 订阅配置](docs/operations/chatgpt-subscription.md)。
 新建 ChatGPT 研究支持显式推理投入配置，并保持历史恢复的原请求语义；登录刷新具备按账户的暂时故障退避。
@@ -71,8 +70,8 @@ Web 仅绑定 `127.0.0.1`，自带前端，运行时无需 Node.js；运行记�
 ## 终端研究
 
 ```bash
-tradingagents analyze --ticker 002130 --show
-tradingagents analyze --resume RUN_ID
+uv run tradingagents analyze --ticker 002130 --show
+uv run tradingagents analyze --resume RUN_ID
 ```
 
 终端与 Web 使用同一个 V9 执行器。终端进度、证据及报告保存在 `~/.tradingagents/cli/runs/`，与 Web 的运行目录分别持有写锁。使用 `--config` 读取本地 JSON、`--focus` 添加关注问题，或用 `--output report.md` 导出 Markdown。用 `--plan` 先预检，或用 `--json` 无交互输出事件；额外导出可选 `--citation-style numbered`。V9 自动保存进度，不再选择多空轮次或交易阶段。详见 [终端操作](docs/operations/cli-research.md)。

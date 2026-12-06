@@ -9,27 +9,28 @@ New studies use one company investment research workflow, combining operations, 
 [![Watch the 24-second TradingAgents demo](https://david188888.github.io/images/tradingagents-demo-poster-20261008.jpg)](https://david188888.github.io/videos/tradingagents-demo-20261008.mp4)
 
 24-second demo with English narration and captions, showing a saved historical research sample (2026-10-06) in the historical Reader. Click the poster to play.
+Recorded on `2026-10-06`, this is a **historical UI sample** that predates the V9 capability catalog, decision verification (Decider Flash / Jev) and staged models; the interface and workflow follow the current version.
 
 ## Project highlights
 
-- **A-share evidence chain**: combines public company information, official disclosures, financials and prices while preserving sources, timestamps and coverage limits.
-- **Purposeful Agent roles**: isolated operating, event and market specialists produce Insights containing a claim, evidence references, reasoning and limitations. Insights that require challenge go through at most one critique/reply round before synthesis. Specialists, challenge and synthesis can each use a different provider and model to avoid a single-model perspective; code owns numbers, references and effective versions.
-- **Current information and evidence citations**: new studies use currently available information. Models select short evidence references and numeric tokens; code resolves saved sources and passages. No effective counterevidence, missing review and failed review remain distinct.
-- **Decision verification**: with an OpenRouter key, new studies default to Perplexity Decider Flash to check evidence, reasoning, and conflicts. Clear Insights skip challenge. A failed call tries the alternate model, and the run stops if both fail. Verification can be switched off. See [Web operations](docs/operations/evidence-research.md).
-- **Dual web evidence collection**: DeepSeek and Tavily discover news, industry, policy and competitor material. Dedicated APIs remain first for identity and quantitative data, with field-specific search fallback. Qualified new evidence can trigger bounded supplementary research and review of affected judgments. See the [dual-search contract](docs/contracts/dual-search-research.md).
-- **Traceable research reading**: inspect qualified saved stage outputs, facts and sources while research is running, with stage proposals clearly separated from final conclusions. Reader and Markdown share the same saved record; reading does not fetch data or invoke models.
-- **Company report delivery**: preserve basic facts and valid Insights independently. Repair invalid items once without discarding valid siblings. Invalid synthesis support suppresses the overall rating; missing a prescribed valuation anchor no longer overrides the synthesis Agent, and gaps remain explicit.
-- **Verifiable numeric fragments**: code calculates and renders values with subject, units, period and provenance. Unbound quantities cannot pass admission; valid references and arithmetic do not prove economic reasoning. See the [research contract](docs/contracts/research-record.md#insight-first-v9).
-- **Plain-language reading**: Web generates and saves independent explanations after report completion; missing explanations retain original text. Explanation coverage is not a research acceptance gate, and reading itself does not trigger generation. See the [reading boundaries](docs/contracts/report-explanation.md).
+- **A-share evidence chain and verifiable numbers**: identity and quantitative data come from dedicated public interfaces first, and the trading calendar is checked against the official month grid, then index dates with TDX witnesses, with Tushare as the last fallback; every fact keeps its source, timestamp and coverage limits. Models only pick short evidence references and numeric tokens, code resolves the references and renders values with subject, units, period and provenance, and unbound quantities cannot pass admission. See [A-share data capabilities](docs/operations/a-share-data-capabilities.md) and the [research contract](docs/contracts/research-record.md#insight-first-v9).
+- **Isolated multi-agent V9 research with staged model routing**: operating, event and market specialists propose independently without reading each other's drafts, Insights that need challenge go through at most one critique/reply round, and synthesis weighs evidence against counterevidence. Specialists, challenge and synthesis can each use a different provider, model and reasoning effort, so no single model owns the view; beyond the default DeepSeek and ChatGPT subscription, it supports OpenAI, Anthropic, Google, xAI, Alibaba Cloud Model Studio, Qwen, Zhipu, MiniMax, Tencent Hunyuan, Xiaomi MiMo, OpenRouter, Azure and Ollama.
+- **Bounded supplements: structured capability catalog plus dual web search**: specialists with an explicit gap can request catalog cards — CNINFO disclosure search, shareholder counts, IR Q&A, valuation history, northbound flows, top-list records, holder changes, consensus samples, and Wind risk metrics when configured locally. That path is independent of the web-search switch, and failed or rejected calls stay as typed gaps. News, industry, policy and competitor material come from DeepSeek/Tavily dual search. Supplements carry round and call budgets, and only affected specialists reopen after qualified results. See the [dual-search contract](docs/contracts/dual-search-research.md).
+- **Decision verification and traceable reading**: with `OPENROUTER_API_KEY` configured, new studies default to Perplexity Decider Flash to check evidence, reasoning and conflicts, with ordered primary/fallback models and clear Insights skipping challenge; a run does not reach synthesis when verification cannot complete. Web Reader, Audit Center, independent plain-language explanations and Markdown share one saved record, qualified stage outputs are readable during the run, and reading neither refetches data nor invokes models. See [Web operations](docs/operations/evidence-research.md) and the [reading boundaries](docs/contracts/report-explanation.md).
+- **Robust delivery and local boundaries**: basic facts and valid Insights are preserved independently, invalid items are repaired once without discarding valid siblings, insufficient synthesis support suppresses the rating, and gaps stay explicit. CLI and Web share one V9 runner, and Web supports batch company research and resume. The product stays local: Web binds only to `127.0.0.1`, run records live under `~/.tradingagents/`, and no orders or target positions are produced.
 
 ## Overall architecture and Agent design
 
 ```mermaid
 flowchart LR
     A[Public data sources] --> B[Evidence admission and freezing]
-    B --> C[Evidence research kernel]
-    C --> D[Local runs and research records]
-    D --> E[Web Reader and Markdown]
+    B --> C[Isolated specialist Insights<br/>operating · event · market]
+    C --> D[Bounded supplements<br/>capability catalog · dual search]
+    D -->|only affected specialists reopen| C
+    C --> E[Decision verification<br/>Decider Flash / Jev]
+    E -->|Insights needing challenge| F[Independent challenge and replies]
+    F --> G[Synthesis and local persistence]
+    G --> H[Web Reader · Audit · Markdown]
 ```
 
 | Role / layer | Responsibility |
@@ -49,19 +50,17 @@ Requires Python 3.10+. Use an API key for your chosen model provider, or authori
 ```bash
 git clone https://github.com/david188888/TradingAgents.git
 cd TradingAgents
-# Reuse the existing tradingagents Conda environment.
-# Only if it does not exist yet: conda create -n tradingagents python=3.13
-conda activate tradingagents
-python -m pip install -e ".[china,web]" --index-url https://pypi.org/simple
+# The environment is managed by uv; uv sync installs Python 3.13.18 and every dependency.
+uv sync --all-extras
 
 cp .env.example .env
 # Set DEEPSEEK_API_KEY in .env; configure TAVILY_API_KEY for dual search.
 # The research model can also use ChatGPT subscription sign-in after startup.
 
-tradingagents web --port 8765 --open
+uv run tradingagents web --port 8765 --open
 ```
 
-The install command explicitly uses official PyPI to avoid mirror access failures. V9 checks the trading calendar against TDX daily packages without the mootdx SDK. See [A-share data capabilities](docs/operations/a-share-data-capabilities.md) for existing-environment repair.
+`uv.lock` pins dependencies to official PyPI sources, avoiding mirror differences. V9 checks the trading calendar against TDX daily packages without the mootdx SDK. See [A-share data capabilities](docs/operations/a-share-data-capabilities.md) for existing-environment repair.
 
 After subscription sign-in, model choices follow the account’s official catalog; permissions and limits are confirmed by the official service. See [ChatGPT subscription configuration](docs/operations/chatgpt-subscription.md).
 Fresh ChatGPT studies support explicit reasoning-effort configuration while historical recovery preserves its original request semantics; token refresh uses per-account backoff for transient failures.
@@ -71,8 +70,8 @@ Web binds only to `127.0.0.1`, includes its frontend and needs no Node.js at run
 ## Terminal research
 
 ```bash
-tradingagents analyze --ticker 002130 --show
-tradingagents analyze --resume RUN_ID
+uv run tradingagents analyze --ticker 002130 --show
+uv run tradingagents analyze --resume RUN_ID
 ```
 
 The terminal uses the same V9 runner as Web, with a separately owned store at `~/.tradingagents/cli/runs/`. Use `--config` for local JSON, `--focus` for a follow-up question, and `--output report.md` for Markdown export. Use `--plan` for preflight, `--json` for non-interactive events, and `--citation-style numbered` for an optional numbered export. V9 always saves durable progress; debate-round and transaction-stage choices are removed. See [CLI operations](docs/operations/cli-research.md).
