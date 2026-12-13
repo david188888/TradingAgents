@@ -6,10 +6,9 @@
 
 新建研究统一判断公司的投资吸引力，综合经营、当前估值、事件与市场风险，给出理由、反证与改变判断的条件；Web 支持批量公司研究，CLI 与 Web 共用 V9 Insight 执行器。系统不生成订单或目标仓位，也不构成投资建议。
 
-[![观看 TradingAgents 24 秒演示](https://david188888.github.io/images/tradingagents-demo-poster-20261008.jpg)](https://david188888.github.io/videos/tradingagents-demo-20261008.mp4)
+[![观看 TradingAgents 25 秒演示](https://david188888.github.io/images/tradingagents-demo-poster-20261213.jpg)](https://david188888.github.io/videos/tradingagents-demo-20261213.mp4)
 
-24 秒演示：英文旁白与字幕，展示保存的历史研究样例（2026-10-06）；点击封面播放。
-这是 `2026-10-06` 录制的**历史界面样例**，早于 V9 能力目录、决策核验（Decider Flash / Jev）与分阶段模型等更新；界面与流程以当前版本为准。
+25 秒演示：英文旁白与字幕，展示 `2026-12-13` 在 Web 工作台真实运行的 002130.SZ V9 研究（ChatGPT 订阅模型，开启决策核验 Decider Flash）；点击封面播放。
 
 ## 项目亮点
 
