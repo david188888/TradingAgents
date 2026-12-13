@@ -6,10 +6,9 @@ A local multi-agent research workbench for China A-shares, derived from [TauricR
 
 New studies use one company investment research workflow, combining operations, current valuation, events and market risk into a stance, reasons, counterevidence and change conditions. Web supports batch company research; CLI and Web share the V9 Insight runner. The system does not generate orders or target positions, or provide investment advice.
 
-[![Watch the 24-second TradingAgents demo](https://david188888.github.io/images/tradingagents-demo-poster-20261008.jpg)](https://david188888.github.io/videos/tradingagents-demo-20261008.mp4)
+[![Watch the 25-second TradingAgents demo](https://david188888.github.io/images/tradingagents-demo-poster-20261213.jpg)](https://david188888.github.io/videos/tradingagents-demo-20261213.mp4)
 
-24-second demo with English narration and captions, showing a saved historical research sample (2026-10-06) in the historical Reader. Click the poster to play.
-Recorded on `2026-10-06`, this is a **historical UI sample** that predates the V9 capability catalog, decision verification (Decider Flash / Jev) and staged models; the interface and workflow follow the current version.
+25-second demo with English narration and captions, showing a real 002130.SZ V9 study run in the Web workbench on `2026-12-13` (ChatGPT subscription models, Decider Flash decision verification enabled). Click the poster to play.
 
 ## Project highlights
 
