@@ -66,9 +66,18 @@ both the verification toggle and the possible usage charge before submission. Se
 for the equivalent controls. If verification fails, previously saved specialist Insights stay readable in their own stages.
 
 The verifier scores accepted Insights for evidence sufficiency, reasoning soundness and conflicts.
-For new runs, scoring is not permission to bypass. Only an independently accepted profile for the **returned provider and model snapshot**, question/evidence protocol, context policy and candidate limit can authorize it. No profile is qualified in this checkout. Unqualified successful responses stay in the checkpoint for offline evaluation; all their targets receive ordinary Challenge, without surfacing shadow scores to the reviewer. This does not relax the failure contract above. Disable the verifier to avoid screening charges when not measuring it.
+An Insight bypasses Challenge when both support scores reach 0.85, no conflict score reaches 0.85,
+and every card received a conflict check. New runs cap each request at 128 questions, with up to 126 conflict
+checks. When the catalog exceeds that cap, the verifier prioritizes cited and related cards and sends
+the Insight to Challenge. A support score of 0.15 or below or a flagged conflict marks high risk.
+These thresholds control routing and remain uncalibrated.
 
-Profiles are reviewed entries in `tradingagents/research/jev_gate.py`, frozen into run identity. Support must meet `support_min` on both questions; any candidate at or above the separate `conflict_max` vetoes bypass. All requested answers and cited cards must be covered. This is a bounded candidate check, **not** a claim that all evidence was checked. A formal experiment can pin `jev_study_profile_sha256` in its effective configuration; missing qualifications fail at initialization and a returned snapshot mismatch stops that locked study. Legacy runs without the gate retain their saved routing. See the [offline acceptance procedure](../../eval/README.md#jev-model-qualification).
+Studies can instead freeze a qualification gate into run identity: a profile in `tradingagents/research/jev_gate.py`
+pinned by `jev_study_profile_sha256`, or the fixed [course study](../../experiments/course_study/README.md) profile.
+Under a gate, only the qualified profile for the returned model snapshot can authorize bypass, with its own
+`support_min` and `conflict_max`; unqualified responses are kept for offline evaluation and their targets
+receive ordinary Challenge. No product profile is qualified in this checkout. See the
+[offline acceptance procedure](../../experiments/course_study/eval/README.md#jev-model-qualification).
 Challenge uses the Insight's cited evidence, any flagged conflict, and up to four lexically related saved
 evidence cards. Challenge and replies can cite only the evidence and numeric anchors supplied for
 their target. Existing checkpoints retain their saved policy.

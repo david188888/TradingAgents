@@ -37,7 +37,11 @@ require a cited change. Invalid material updates leave an unresolved gap and
 exclude that role's unconfirmed conclusions from synthesis, not its evidence.
 Saved delta results bind to the exact round catalog. Full supported calendar
 dates may be rewritten before compilation; quantity and citation checks are unchanged.
-New run identities freeze `jev_gate`. Each completed verification records its coverage, scores, returned model and routing reason; `jev_uncertain` is not a bypass. Legacy identities have no gate and keep their original decisions. See [runtime routing and candidate limits](../operations/evidence-research.md#decision-verification-and-challenge).
+Jev candidate truncation or a missing check never yields auto-clear; Challenge
+receives the full evidence scope for those targets. Product runs route by the
+thresholds in run identity. Only a study freezes `jev_gate`, whose qualified
+profile then decides routing; each verification records coverage, scores,
+returned model and routing reason, and `jev_uncertain` is not a bypass. See [runtime routing and candidate limits](../operations/evidence-research.md#decision-verification-and-challenge).
 
 ## Publication and projections
 

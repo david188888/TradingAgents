@@ -645,13 +645,14 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                             if key.startswith('conflict_') and scores.get(key, 0) >= threshold_clear
                         )
 
-                        # Classify. Scheme A: an incomplete candidate scan no longer blocks a clear
-                        # verdict, but it is recorded on every verification for the leakage analysis.
+                        # Product rule (no study gate): an incomplete candidate scan or answer set
+                        # never clears; coverage is still recorded on every verification.
                         is_clear = (
                             sufficient >= threshold_clear
                             and sound >= threshold_clear
                             and not conflicts
                             and answers_complete
+                            and not partial_coverage
                         )
                         has_low_score = (
                             sufficient <= threshold_risk
