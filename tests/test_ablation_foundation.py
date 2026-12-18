@@ -45,7 +45,7 @@ def test_native_forks_have_exactly_one_upstream_and_publish(tmp_path, monkeypatc
                                      'evidence_refs': []} for i in context['insights']]}
             if stage == 'synthesis':
                 assert context['insights']
-                assert bool(context['reviewed_targets']) == (condition == 'B')
+                assert bool(context['reviewed_targets']) == (condition != 'A')
                 return {'judgement': '现有证据支持有边界的判断。', 'stance': 'neutral', 'insight_refs': ['I1'],
                         'reasoning': '依据专项观点。', 'limitations': '部分材料缺失。', 'next_check': '关注披露。'}
             raise AssertionError(stage)
@@ -93,10 +93,10 @@ def test_native_forks_have_exactly_one_upstream_and_publish(tmp_path, monkeypatc
         report = result.final_state['native_research_record']
         assert report['synthesis'] is not None
         assert 'unreviewed_insights' not in report['gaps']
-        assert report['stages']['challenge'] == ('completed' if condition == 'B' else 'skipped')
+        assert report['stages']['challenge'] == ('completed' if condition != 'A' else 'skipped')
         assert report['stages']['jev_verify'] == ('completed' if condition == 'C' else 'skipped')
         assert all(value == 'skipped' for key, value in report['stages'].items() if key.startswith('response_'))
-        assert 'challenge' in stages if condition == 'B' else 'challenge' not in stages
+        assert 'challenge' in stages if condition != 'A' else 'challenge' not in stages
         assert 'jev_verify' in stages if condition == 'C' else 'jev_verify' not in stages
         saved = load_checkpoint(store, child.run_id)
         assert saved['insight.review_catalog'] == parent_state['insight.review_catalog']

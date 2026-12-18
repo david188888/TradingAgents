@@ -12,8 +12,8 @@ from tradingagents.runtime.run_models import utc_timestamp
 
 # Only these controls can differ between a parent and its downstream runs.
 _REVIEW_FIELDS = {"challenge_enabled", "jev_verification_enabled", "jev_model", "jev_fallback_model",
-                  "jev_threshold_clear", "jev_threshold_risk", "jev_candidate_limit",
-                  "stop_after_initial_insights"}
+                  "jev_study_profile_sha256", "jev_threshold_clear", "jev_threshold_risk", "jev_candidate_limit",
+                  "stop_after_initial_insights", "course_author_reply_repair"}
 
 
 def _upstream_config(identity):
@@ -41,7 +41,9 @@ class FrozenFork:
         if (initial.ticker, initial.analysis_date.isoformat(), initial.focus_question) != (
                 request.ticker, request.analysis_date, request.research_question):
             raise ResearchCheckpointConflict("experiment fork input identity changed")
-        if _upstream_config(self.parent_identity) != _upstream_config(state["identity"]):
+        if (_upstream_config(self.parent_identity) != _upstream_config(state["identity"])
+                or self.parent_identity.get('course_archived_evidence_only')
+                != state['identity'].get('course_archived_evidence_only')):
             raise ResearchCheckpointConflict("experiment fork changed a shared configuration field")
         identity = state["identity"]
         expected = (self.condition != "A", self.condition in {"C", "K"})

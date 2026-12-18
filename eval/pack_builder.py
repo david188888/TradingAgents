@@ -6,6 +6,7 @@ import json
 import random
 from datetime import date
 from pathlib import Path
+from secrets import randbelow, token_hex
 
 from scripts.summarize_v9_usage import summarize
 from tradingagents.agents.schemas._insight import InsightCatalog, InsightReport
@@ -109,6 +110,8 @@ def report_cost(entry: dict, rates: dict) -> dict:
 
 
 def build(registry: dict, out: Path, *, members: int = 3, shuffle_seed: int = 20261122, rates=None):
+    if (out / 'blind_key.json').exists():
+        raise ValueError('refusing to overwrite an existing blind key')
     out.mkdir(parents=True, exist_ok=True)
     loaded = load_reports(registry)
     order = sorted(loaded)
@@ -128,7 +131,7 @@ def build(registry: dict, out: Path, *, members: int = 3, shuffle_seed: int = 20
             record.update(report_cost(item['entry'], rates))
         blinded[anon] = record
         item['record'] = record
-    pairs, pair_index = [], 0
+    pairs, pair_tasks = [], []
     for alpha_condition, beta_condition in (rule for rule, _ in PAIR_RULES):
         for key in sorted(loaded):
             ticker, seed, condition = key
@@ -143,52 +146,44 @@ def build(registry: dict, out: Path, *, members: int = 3, shuffle_seed: int = 20
             if alpha['evidence'].merged is None or beta['evidence'].merged is None:
                 # The shared official snapshot must exist for an honest external comparison.
                 continue
-            pair_index += 1
-            pair_id = f'PAIR-{pair_index:03d}'
-            pairs.append({'pair_id': pair_id, 'ticker': ticker, 'seed': seed,
+            if (beta['record']['source_type'] == 'tradingagents'
+                    and alpha['evidence'].merged != beta['evidence'].merged):
+                raise ValueError(f'{ticker} s{seed}: native pair does not share an evidence catalog')
+            pair_id = f'PAIR-{len(pairs) + 1:03d}'
+            task_ids = {side: 'PJT-' + token_hex(12) for side in ('FWD', 'REV')}
+            # Match the evidence across orders, and make neither the ID nor member number reveal direction.
+            evidence = _evidence_section(alpha['evidence'].merged,
+                                         (alpha['evidence'].cc_evidence, beta['evidence'].cc_evidence))
+            start = len(pairs) % members
+            orientations = [('FWD', alpha, beta), ('REV', beta, alpha)]
+            if randbelow(2):
+                orientations.reverse()
+            for offset, (side, front, back) in enumerate(orientations):
+                task_id = task_ids[side]
+                pair_tasks.append({'task_id': task_id, 'kind': 'pairwise', 'member': (start + offset) % members + 1,
+                                   'text': build_pair_pack(task_id, front, back, evidence)})
+            pairs.append({'pair_id': pair_id, 'ticker': ticker, 'seed': seed, 'task_ids': task_ids,
                           'alpha': {'condition': alpha_condition, 'anon_id': alpha['record']['anon_id']},
                           'beta': {'condition': beta_condition, 'anon_id': beta['record']['anon_id']},
                           'reason': dict(PAIR_RULES)[(alpha_condition, beta_condition)]})
-            for direction, forward, reverse in (('FWD', alpha, beta), ('REV', beta, alpha)):
-                side = {'FWD': 'fwd', 'REV': 'rev'}[direction]
-                (out / f'tmp-{pair_id}-{side}').write_text(build_pair_pack(pair_id, direction, forward, reverse))
     tasks = []
-    for anon, record in blinded.items():
+    for index, (anon, record) in enumerate(blinded.items()):
         item = loaded[(record['ticker'], record['seed'], record['condition'])]
         text = build_pack(record, item['report'], item['evidence'])
-        tasks.append({'task_id': anon, 'kind': 'single', 'ticker': record['ticker'],
-                      'condition_seed': f'{record["condition"]}/s{record["seed"]}', 'text': text})
-    for pair in pairs:
-        for direction in ('FWD', 'REV'):
-            side = 'fwd' if direction == 'FWD' else 'rev'
-            path = out / f'tmp-{pair["pair_id"]}-{side}'
-            tasks.append({'task_id': f'{pair["pair_id"]}-{direction}', 'kind': 'pairwise',
-                          'pair_id': pair['pair_id'], 'ticker': pair['ticker'],
-                          'condition_seed': f'{pair["reason"]}:{pair["alpha"]["condition"]}v{pair["beta"]["condition"]}',
-                          'text': path.read_text()})
-            path.unlink()
+        tasks.append({'task_id': anon, 'kind': 'single', 'member': index % members + 1, 'text': text})
+    tasks.extend(pair_tasks)
     for member in range(1, members + 1):
         (out / f'member_{member}').mkdir(parents=True, exist_ok=True)
-    assigned = {}
-    singles_done, pair_index_seen = 0, {}
     for task in tasks:
-        if task['kind'] == 'single':
-            member = singles_done % members + 1
-            singles_done += 1
-        else:
-            # FWD and REV of one pair always land with different members.
-            base = pair_index_seen.setdefault(task['pair_id'], len(pair_index_seen)) % members
-            member = (base + (0 if task['task_id'].endswith('FWD') else 1)) % members + 1
-        target = out / f'member_{member}' / ('single' if task['kind'] == 'single' else 'pairwise')
+        target = out / f'member_{task["member"]}' / task['kind']
         target.mkdir(parents=True, exist_ok=True)
-        (target / f'{task["task_id"]}.md').write_text(task['text'])
-        assigned[task['task_id']] = member
+        (target / f'{task["task_id"]}.md').write_text(task['text'], encoding='utf-8')
     for member in range(1, members + 1):
         with (out / f'member_{member}' / 'checklist.csv').open('w', newline='', encoding='utf-8') as handle:
             writer = csv.writer(handle)
             writer.writerow(['task_id', 'kind', '需要上传的文件', '回收 JSON 路径', '完成'])
             for task in tasks:
-                if assigned[task['task_id']] != member:
+                if task['member'] != member:
                     continue
                 folder = 'single' if task['kind'] == 'single' else 'pairwise'
                 writer.writerow([task['task_id'], task['kind'], f'{folder}/{task["task_id"]}.md',
@@ -199,7 +194,7 @@ def build(registry: dict, out: Path, *, members: int = 3, shuffle_seed: int = 20
     return {'reports': len(blinded), 'pairs': len(pairs), 'tasks': len(tasks), 'members': members}
 
 
-def build_pair_pack(pair_id: str, direction: str, alpha: dict, beta: dict) -> str:
+def build_pair_pack(task_id: str, alpha: dict, beta: dict, evidence: list[str]) -> str:
     if {alpha['record']['ticker'], beta['record']['ticker']} != {alpha['report'].ticker}:
         raise ValueError('pair reports must share one ticker')
     if alpha['report'].cutoff_date != beta['report'].cutoff_date:
@@ -207,12 +202,11 @@ def build_pair_pack(pair_id: str, direction: str, alpha: dict, beta: dict) -> st
     if alpha['record']['seed'] != beta['record']['seed']:
         raise ValueError('pair reports must share one seed')
     lines = [
-        f'# 配对评测任务包 {pair_id}-{direction}', '',
-        f'- 匿名配对：{pair_id}', f'- 研究标的：{alpha["report"].company_name}（{alpha["report"].ticker}）',
+        f'# 配对评测任务包 {task_id}', '',
+        f'- 回填 `pair_id`：{task_id}', f'- 研究标的：{alpha["report"].company_name}（{alpha["report"].ticker}）',
         f'- 研究截止日：{alpha["report"].cutoff_date}', '',
         '本任务包包含同一公司在同一截止日的基准证据包，以及两份匿名报告 Report Alpha 与 Report Beta。', '',
-        *_evidence_section(alpha['evidence'].merged,
-                            (alpha['evidence'].cc_evidence or '', beta['evidence'].cc_evidence or '')),
+        *evidence,
         '## Report Alpha', '', alpha['report'].markdown(), '## Report Beta', '', beta['report'].markdown(),
     ]
     return '\n'.join(lines).rstrip() + '\n'

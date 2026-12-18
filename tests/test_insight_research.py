@@ -603,8 +603,28 @@ def test_jev_verification_is_skipped_unless_enabled(tmp_path):
     assert ('challenge', 'main') in caller.stages
 
 
+def qualify_fixture(journal):
+    from dataclasses import asdict
+
+    from tradingagents.research.jev_gate import Qualification
+    gate = journal.state['identity']['jev_gate']
+    gate['profiles'] = [asdict(Qualification('typesafe/jev-1.14', 'TypeSafe',
+        journal.state['identity']['insight_context_policy'], 126, gate['protocol'], 0.9, 0.7, 'fixture-only'))]
+
+
+def test_unqualified_snapshot_is_scored_but_reviewed(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    journal.state['identity']['jev_verification_enabled'] = True
+    caller = JevCaller({'evidence_sufficient': 1, 'reasoning_sound': 1})
+    report = jev_report(journal, caller)
+    assert report.stages['challenge'] == 'completed' and caller.jev_calls
+    saved, = journal.state['insight.jev_verifications'].values()
+    assert saved['gate_reason'] == 'unqualified_snapshot' and saved['risk_level'] == 'jev_uncertain'
+
+
 def test_clear_jev_scores_verify_the_insight_without_challenge(tmp_path):
     _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
     journal.state['identity']['jev_verification_enabled'] = True
     caller = JevCaller({'evidence_sufficient': 0.93, 'reasoning_sound': 0.91})
     report = jev_report(journal, caller)
@@ -667,6 +687,7 @@ def test_challenge_omits_unrelated_evidence_and_rejects_its_references(tmp_path)
 
 def test_resume_finalizes_saved_decision_stage_without_calling_again(tmp_path):
     _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
     journal.state['identity']['jev_verification_enabled'] = True
     journal.state['identity']['config']['insight_review_policy'] = 'targeted-v1'
     caller = JevCaller({'evidence_sufficient': 0.96, 'reasoning_sound': 0.96})
@@ -688,6 +709,7 @@ def test_resume_finalizes_saved_decision_stage_without_calling_again(tmp_path):
 
 def test_large_catalog_uses_bounded_decision_request_and_allows_a_disclosed_bypass(tmp_path):
     _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
     journal.state['identity']['jev_verification_enabled'] = True
     journal.state['identity']['config']['insight_review_policy'] = 'targeted-v1'
     base = catalog()
@@ -713,6 +735,7 @@ def test_large_catalog_uses_bounded_decision_request_and_allows_a_disclosed_bypa
 
 def test_incomplete_decision_answers_block_the_bypass(tmp_path):
     _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
     journal.state['identity']['jev_verification_enabled'] = True
 
     class PartialAnsweringCaller(JevCaller):
@@ -740,3 +763,24 @@ def test_decision_candidate_limit_comes_from_the_frozen_identity(tmp_path):
     _, _, questions = caller.jev_calls[0]
     assert len(questions) == 3
     assert sum(key.startswith('conflict_') for key in questions) == 1
+
+
+def test_locked_study_rejects_different_actual_snapshot(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
+    gate = journal.state['identity']['jev_gate']
+    gate['study_digest'] = 'fixture'
+    gate['profiles'][0]['snapshot'] = 'different-snapshot'
+    journal.state['identity']['jev_verification_enabled'] = True
+    caller = JevCaller({'evidence_sufficient': 1, 'reasoning_sound': 1})
+    with pytest.raises(InsightUnavailable, match='study_snapshot_mismatch'):
+        jev_report(journal, caller)
+    assert ('challenge', 'main') not in caller.stages
+
+
+def test_legacy_checkpoint_keeps_its_existing_gate(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    journal.state['identity'].pop('jev_gate')
+    journal.state['identity']['jev_verification_enabled'] = True
+    caller = JevCaller({'evidence_sufficient': .9, 'reasoning_sound': .9})
+    assert jev_report(journal, caller).reviews[0].status == 'verified'

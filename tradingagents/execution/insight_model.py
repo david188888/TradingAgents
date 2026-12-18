@@ -3,6 +3,7 @@
 import hashlib
 import json
 import time
+from functools import partial
 
 from tradingagents.agents.schemas._insight import (
     InsightRepairSubmission,
@@ -39,11 +40,14 @@ class DecisionVerificationFailed(InsightUnavailable):
 
 
 class InsightModelCaller:
-    def __init__(self, *, effective_config, run_id, ledger, cancelled, deadline, chatgpt_auth=None):
+    def __init__(self, *, effective_config, run_id, ledger, cancelled, deadline, chatgpt_auth=None, request_meter=None,
+                 course_decision_request=None):
         if ledger.run_id != run_id:
             raise ValueError('insight_caller_identity')
         self.config, self.run_id, self.ledger = dict(effective_config), run_id, ledger
         self.cancelled, self.deadline, self.auth = cancelled, deadline, chatgpt_auth
+        self.request_meter = request_meter
+        self.course_decision_request = course_decision_request
 
     def _active(self):
         if self.cancelled():
@@ -101,6 +105,11 @@ class InsightModelCaller:
                      'in the reasoning or replacement. Use only E identifiers in evidence_refs. '
                      'In narrative text, use only bracketed E and N references supplied for that target.')
             citation_instruction = ''
+        if phase == 'repair' and stage.startswith('response_'):
+            task += (' Repair only the listed assigned targets; the issues are validation codes, not evidence. '
+                     'Keep all narrative fields qualitative: use a saved [N] token for a quantity or omit it. '
+                     'Use only the E and N references supplied for that target. '
+                     'If you cannot substantiate a response, return action uncertain without a replacement.')
         if targeted_repair:
             task = ('Repair only the supplied repair_items. Each repair must echo its target integer. '
                     'Keep the original research claim and its limits; correct only the reported defects. '
@@ -199,8 +208,10 @@ class InsightModelCaller:
             if method == 'json_schema' else {'type': 'json_object'} if method == 'json_mode' else None)
         journal.put(logical + '.structured', {'method': method, 'provider': call_config['llm_provider'], 'model': model,
             'schema_sha256': hashlib.sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()})
+        invoke = invoke_model_request if self.request_meter is None else partial(
+            self.request_meter, self.run_id, logical, invoke_model_request)
         try:
-            response = invoke_model_request(config=call_config, model=model,
+            response = invoke(config=call_config, model=model,
                 task='native.' + stage.removeprefix('response_'), prompt=prompt, client_factory=create_llm_client,
                 slots=global_model_slots(), ensure_active=self._active, cancelled=self.cancelled, deadline=self.deadline,
                 dispatch=lambda: self.ledger.mark_dispatched(token), on_error=on_error, on_usage=on_usage,
@@ -227,6 +238,11 @@ class InsightModelCaller:
         primary = self.config.get("jev_model", "typesafe/jev-1.14")
         fallback = self.config.get("jev_fallback_model")
         logical = f'insight.jev_verify.{insight_id}'
+        from tradingagents.research.jev_gate import COURSE_STUDY_VERSION
+
+        gate = self.ledger.journal.state.get('identity', {}).get('jev_gate') or {}
+        if gate.get('version') == COURSE_STUDY_VERSION:
+            return self._ask_decision(primary, logical, insight_state, questions, retries=1)
         if not fallback:
             return self._ask_decision(primary, logical, insight_state, questions, retries=3)
 
@@ -277,14 +293,18 @@ class InsightModelCaller:
 
         usage = {}
         try:
-            self.ledger.mark_dispatched(token)
-            scores, meta = verify_insight_risk(
-                model=model,
-                insight_state=insight_state,
-                questions=questions,
-                timeout=min(remaining, 30),
-                retries=retries
-            )
+            options = {'model': model, 'insight_state': insight_state, 'questions': questions,
+                       'timeout': min(remaining, 30), 'retries': retries}
+            if self.course_decision_request is not None:
+                from tradingagents.research.jev_gate import COURSE_STUDY_VERSION
+
+                if (journal.state['identity'].get('jev_gate') or {}).get('version') != COURSE_STUDY_VERSION:
+                    raise ValueError('guarded Decisions transport is for the isolated course gate only')
+                scores, meta = self.course_decision_request(
+                    self.run_id, logical, dispatch=lambda: self.ledger.mark_dispatched(token), **options)
+            else:
+                self.ledger.mark_dispatched(token)
+                scores, meta = verify_insight_risk(**options)
             usage = meta.get('usage') or {}
 
             result = {'scores': scores, 'meta': meta}

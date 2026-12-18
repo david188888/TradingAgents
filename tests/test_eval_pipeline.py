@@ -319,9 +319,32 @@ def test_company_level_mean_and_seed_spread():
                   'RPT-002': _judgement('RPT-002', ['supported']),
                   'RPT-003': _judgement('RPT-003', ['unsupported', 'supported'])}
     _, by_condition = agg.aggregate_singles(judgements, blind)
-    # Company means 0.5 and 0.5, then the mean over companies; spread |1-0| for A.SZ only.
+    # Unequal seed coverage must not be advertised as a matched spread.
     assert by_condition['B']['claim_error_rate'] == 0.5
-    assert by_condition['B']['seed_spread'] == 1.0
+    assert by_condition['B']['seed_1_claim_error_rate'] == 0.75
+    assert by_condition['B']['seed_2_claim_error_rate'] == 0.0
+    assert by_condition['B']['seed_spread'] is None
+    assert by_condition['B']['mean_within_company_seed_spread'] == 1.0
+
+    blind['packs']['RPT-004'] = {'ticker': 'B.SZ', 'condition': 'B', 'seed': 2}
+    judgements['RPT-003'] = _judgement('RPT-003', ['supported'])
+    judgements['RPT-004'] = _judgement('RPT-004', ['supported', 'unsupported'])
+    _, by_condition = agg.aggregate_singles(judgements, blind)
+    assert by_condition['B']['seed_spread'] == 0.25
+    assert by_condition['B']['mean_within_company_seed_spread'] == 0.75
+
+
+def test_industry_tiers_accept_legacy_hot_and_use_equal_company_weights():
+    base = {'condition': 'B', 'quality': 3.0}
+    tiers = agg.aggregate_industry_tiers([
+        {**base, 'tier': 'hot', 'ticker': 'A.SZ', 'claim_error_rate': 0.0},
+        {**base, 'tier': 'popular', 'ticker': 'A.SZ', 'claim_error_rate': 0.0},
+        {**base, 'tier': 'popular', 'ticker': 'B.SZ', 'claim_error_rate': 1.0},
+        {**base, 'tier': 'cold', 'ticker': 'C.SZ', 'claim_error_rate': 0.5},
+    ])
+    hot = next(row for row in tiers if row['tier'] == 'hot')
+    assert len(tiers) == 2
+    assert (hot['companies'], hot['reports'], hot['claim_error_rate']) == (2, 3, 0.5)
 
 
 def test_packs_are_blind_balanced_and_pair_ordered(tmp_path, report, monkeypatch):
@@ -356,9 +379,23 @@ def test_packs_are_blind_balanced_and_pair_ordered(tmp_path, report, monkeypatch
     members = {path.parent.parent.name for path in out.rglob('single/*.md')}
     assert members == {'member_1', 'member_2', 'member_3'}
     for pair in blind['pairs']:
-        forward = next(out.rglob(f'{pair["pair_id"]}-FWD.md'))
-        reverse = next(out.rglob(f'{pair["pair_id"]}-REV.md'))
+        forward = next(out.rglob(f'{pair["task_ids"]["FWD"]}.md'))
+        reverse = next(out.rglob(f'{pair["task_ids"]["REV"]}.md'))
         assert forward.parent.parent != reverse.parent.parent
+        blocks = []
+        for path in (forward, reverse):
+            assert path.name.startswith('PJT-')
+            text = path.read_text()
+            assert path.stem in text
+            checklist = (path.parent.parent / 'checklist.csv').read_text()
+            assert path.name in checklist
+            assert all(token not in text and token not in checklist and token not in str(path)
+                       for token in ('FWD', 'REV', pair['pair_id']))
+            _, body = text.split('## 基准证据包', 1)
+            shared, reports = body.split('## Report Alpha', 1)
+            alpha, beta = reports.split('## Report Beta', 1)
+            blocks.append((shared.strip(), alpha.strip(), beta.strip()))
+        assert blocks[0] == (blocks[1][0], blocks[1][2], blocks[1][1])
 
 
 def test_jev_bypass_false_negative_rate_counts_only_mapped_errors(tmp_path, report, monkeypatch):
@@ -381,11 +418,17 @@ def test_end_to_end_offline_aggregation(tmp_path, report, monkeypatch):
     native = tmp_path / 'native.json'
     native.write_text(report.model_dump_json())
     base = {'ticker': '002130.SZ', 'seed': 1, 'source_type': 'tradingagents'}
-    registry = {'reports': [{**base, 'condition': 'C', 'report': str(native), 'tier': 'hot'},
+    registry = {'reports': [{**base, 'condition': 'C', 'report': str(native), 'tier': 'popular'},
                             {**base, 'condition': 'B', 'report': str(native), 'tier': 'cold'}]}
     out = tmp_path / 'artifacts'
     build_packs(registry, out, members=1)
-    blind = json.loads((out / 'blind_key.json').read_text())
+    blind_key = out / 'blind_key.json'
+    blind = json.loads(blind_key.read_text())
+    next(r for r in blind['packs'].values() if r['condition'] == 'C').update(
+        upstream_cost_cny=0.25, downstream_cost_cny=0.0, total_cost_cny=0.25,
+        section_completeness=1.0, specialist_success_rate=2 / 3,
+    )
+    blind_key.write_text(json.dumps(blind))
     outputs = out / 'raw_judge_outputs'
     for anon in blind['packs']:
         (outputs / 'single').mkdir(parents=True, exist_ok=True)
@@ -395,7 +438,7 @@ def test_end_to_end_offline_aggregation(tmp_path, report, monkeypatch):
     for pair in blind['pairs']:
         (outputs / 'pairwise').mkdir(parents=True, exist_ok=True)
         for side, winner in (('FWD', 'Alpha'), ('REV', 'Beta')):
-            pair_id = f'{pair["pair_id"]}-{side}'
+            pair_id = pair['task_ids'][side]
             (outputs / 'pairwise' / f'{pair_id}.json').write_text(
                 _pair(pair_id, winner).model_dump_json())
     checked = validate(outputs, blind)
@@ -405,9 +448,16 @@ def test_end_to_end_offline_aggregation(tmp_path, report, monkeypatch):
     agg.main()
     results = out / 'results'
     assert {'summary_main_table.tex', 'summary_external_ref.tex', 'summary_industry_2x2.tex',
-            'jev_error_analysis.json', 'summary.json'} <= {path.name for path in results.iterdir()}
+            'summary_cost_completeness.tex', 'jev_error_analysis.json', 'summary.json'} <= {
+                path.name for path in results.iterdir()}
     summary = json.loads((results / 'summary.json').read_text())
-    assert summary['by_condition']['C']['claim_error_rate'] == 0.5
+    stats = summary['by_condition']['C']
+    assert stats['claim_error_rate'] == 0.5
+    assert (stats['upstream_cost_cny'], stats['downstream_cost_cny'], stats['total_cost_cny']) == (0.25, 0.0, 0.25)
+    assert (stats['section_completeness'], stats['full_section_reports'], stats['specialist_success_rate']) == (1, 1, 2 / 3)
+    assert summary['by_condition']['B']['total_cost_cny'] is None
+    assert {(r['condition'], r['tier']) for r in summary['industry_tiers']} == {('B', 'cold'), ('C', 'hot')}
+    assert 'C & hot' in (results / 'summary_industry_2x2.tex').read_text()
     assert summary['pairs']['jev_gate']['alpha_wins'] == 1
     assert summary['validation']['pairs_missing'] == []
 

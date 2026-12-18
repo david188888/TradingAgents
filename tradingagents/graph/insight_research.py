@@ -32,7 +32,9 @@ from tradingagents.research.insights import (
     project_insight_text,
 )
 from tradingagents.research.jev_candidates import select_jev_candidates
+from tradingagents.research.jev_gate import COURSE_STUDY_VERSION
 from tradingagents.research.native_versions import (
+    COURSE_AUTHOR_REPLY_REPAIR,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
     LEGACY_INSIGHT_CONTEXT_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICIES,
@@ -478,8 +480,12 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
     slim = policy in SLIM_INSIGHT_CONTEXT_POLICIES
     compact = slim or policy == LEGACY_INSIGHT_CONTEXT_POLICY
     review_config = identity.get('config', {})
+    gate = identity.get('jev_gate')
+    course_gate = gate is not None and gate.get('version') == COURSE_STUDY_VERSION
     targeted_review = review_config.get('insight_review_policy') == TARGETED_REVIEW_POLICY
     challenge_enabled = identity.get('challenge_enabled', True)
+    reply_repair = (identity.get('course_archived_evidence_only') is True
+                    and review_config.get('course_author_reply_repair') == COURSE_AUTHOR_REPLY_REPAIR)
 
     def compile_insights(payload, **kwargs):
         kwargs.setdefault('analysis_date', analysis_date if experiment else None)
@@ -617,38 +623,50 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
 
                     answers_complete = questions.keys() <= scores.keys()
 
-                    # Extract base scores
-                    sufficient = scores.get('evidence_sufficient', 0)
-                    sound = scores.get('reasoning_sound', 0)
+                    if gate is not None:
+                        from tradingagents.research.jev_gate import evaluate
+                        covered = {card.fact_id for card in conflict_candidates}
+                        risk_level, conflicts, route_reason = evaluate(gate, meta, scores, questions,
+                            cited_covered=bool(item.fact_ids) and set(item.fact_ids) <= covered)
+                        if gate['study_digest'] and not course_gate and route_reason == 'unqualified_snapshot':
+                            journal.put('insight.diagnostics.jev', [{'insight_id': item.insight_id,
+                                'error': 'study_snapshot_mismatch', 'actual_model': meta.get('model')}])
+                            finish('jev_verify', 'failed')
+                            raise DecisionVerificationFailed('study_snapshot_mismatch')
+                    else:  # legacy checkpoint resume only
+                        # Extract base scores
+                        sufficient = scores.get('evidence_sufficient', 0)
+                        sound = scores.get('reasoning_sound', 0)
 
-                    # Find conflicts (any evidence scored high for conflict)
-                    conflicts = tuple(
-                        key.removeprefix('conflict_')
-                        for key in questions
-                        if key.startswith('conflict_') and scores.get(key, 0) >= threshold_clear
-                    )
+                        # Find conflicts (any evidence scored high for conflict)
+                        conflicts = tuple(
+                            key.removeprefix('conflict_')
+                            for key in questions
+                            if key.startswith('conflict_') and scores.get(key, 0) >= threshold_clear
+                        )
 
-                    # Classify. Scheme A: an incomplete candidate scan no longer blocks a clear
-                    # verdict, but it is recorded on every verification for the leakage analysis.
-                    is_clear = (
-                        sufficient >= threshold_clear
-                        and sound >= threshold_clear
-                        and not conflicts
-                        and answers_complete
-                    )
-                    has_low_score = (
-                        sufficient <= threshold_risk
-                        or sound <= threshold_risk
-                    )
+                        # Classify. Scheme A: an incomplete candidate scan no longer blocks a clear
+                        # verdict, but it is recorded on every verification for the leakage analysis.
+                        is_clear = (
+                            sufficient >= threshold_clear
+                            and sound >= threshold_clear
+                            and not conflicts
+                            and answers_complete
+                        )
+                        has_low_score = (
+                            sufficient <= threshold_risk
+                            or sound <= threshold_risk
+                        )
 
-                    if is_clear:
-                        risk_level = 'jev_clear'
-                    elif has_low_score or conflicts:
-                        risk_level = 'jev_high_risk'
-                    else:
-                        risk_level = 'jev_uncertain'
+                        if is_clear:
+                            risk_level = 'jev_clear'
+                        elif has_low_score or conflicts:
+                            risk_level = 'jev_high_risk'
+                        else:
+                            risk_level = 'jev_uncertain'
 
                     verifications[item.insight_id] = {
+                        **({'gate_reason': route_reason} if gate is not None else {}),
                         'scores': {k: v for k, v in scores.items() if not k.startswith('conflict_')},
                         'conflicts': list(conflicts),
                         'risk_level': risk_level,
@@ -660,6 +678,8 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                         'meta': meta
                     }
 
+                except DecisionVerificationFailed:
+                    raise
                 except InsightUnavailable as exc:
                     if review_config.get('jev_fallback_model'):
                         journal.put('insight.diagnostics.jev', [{'insight_id': item.insight_id, 'error': str(exc)}])
@@ -668,7 +688,8 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                     verifications[item.insight_id] = {
                         'scores': {},
                         'conflicts': [],
-                        'risk_level': 'jev_failed',
+                        'risk_level': 'jev_uncertain' if course_gate else 'jev_failed',
+                        **({'gate_reason': 'decision_unavailable_review_required'} if course_gate else {}),
                         'meta': {},
                         'error': str(exc)
                     }
@@ -738,6 +759,8 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
         for view in projected:
             ref = view['ref']
             verification = jev_verifications.get(view['insight_id'], {})
+            if verification.get('gate_reason') == 'unqualified_snapshot' and verification.get('answers_complete'):
+                verification = {}  # shadow scores must not modify the B reviewer's input
             conflicts = verification.get('conflicts', [])
             required = set(view['evidence_refs']) | set(conflicts)
             # An omitted candidate scan or an unanswered check both leave the gate incomplete,
@@ -879,54 +902,76 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
             else:
                 role_reviews = [r.model_dump(mode='json') for r in reviews]
                 reply_context = review_context
+            def parse_replies(raw, eligible):
+                parsed, replacements, diagnostics = [], [], []
+                candidates = raw.get('responses', []) if isinstance(raw, dict) else []
+                used = set()
+                reply_targets = [v.get('target') for v in candidates if isinstance(v, dict) and isinstance(v.get('target'), str)] if isinstance(candidates, list) else []
+                duplicates = {target for target in reply_targets if reply_targets.count(target) > 1}
+                for index, value in enumerate(candidates if isinstance(candidates, list) else []):
+                    try:
+                        reply = ResponseProposal.model_validate(value)
+                        if reply.target not in eligible or reply.target in used or reply.target in duplicates:
+                            diagnostics.append({'index': index, 'target': reply.target if reply.target in eligible else None,
+                                'code': 'duplicate_target' if reply.target in duplicates or reply.target in used else 'target_not_assigned'})
+                            continue
+                        current = eligible[reply.target]
+                        reply_catalog = review_scopes.get(reply.target, merged)
+                        checked = note(reply.reasoning, reply.evidence_refs, catalog=reply_catalog)
+                        replacement = None
+                        if reply.action == 'revise':
+                            if reply.replacement is None:
+                                diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_missing'})
+                                continue
+                            replacement = compile_insights({'insights': [reply.replacement.model_dump(mode='json')]},
+                                catalog=reply_catalog, role=current.role, revision=current.revision + 1,
+                                indices=[current.index], normalize_refs=True)
+                            if replacement.rejected:
+                                diagnostics.append({'index': index, 'target': reply.target, 'code': replacement.rejected[0].code})
+                                continue
+                            replacement = replacement.items[0]
+                            if replacement.status != 'accepted':
+                                diagnostics.extend({'index': index, 'target': reply.target, 'code': issue} for issue in replacement.issues)
+                                continue
+                        elif reply.replacement is not None:
+                            diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_unexpected'})
+                            continue
+                        parsed.append(SavedResponse(target_id=current.insight_id, action=reply.action,
+                            reasoning=checked.rendered.reasoning, source_ids=checked.source_ids, note=checked,
+                            replacement_id=replacement.insight_id if replacement else None))
+                        if replacement:
+                            replacements.append(replacement.model_copy(update={'catalog_id': merged_id})
+                                                     if reply_catalog is not merged else replacement)
+                        used.add(reply.target)
+                    except (ValueError, ValidationError) as exc:
+                        code = str(exc) if str(exc) in {'numeric_literal_unbound', 'numeric_scope', 'reference_unknown', 'source_unavailable'} else 'response_shape_invalid'
+                        target = value.get('target') if isinstance(value, dict) else None
+                        diagnostics.append({'index': index, 'target': target if isinstance(target, str) and target in eligible else None, 'code': code})
+                        continue
+                return parsed, replacements, diagnostics, used
+
             raw = ask(stage, {**reply_context, 'assigned': list(assigned), 'reviews': role_reviews})
-            candidates = raw.get('responses', []) if isinstance(raw, dict) else []
-            role_responses, replacement_items, diagnostics = [], [], []
-            used = set()
-            reply_targets = [v.get('target') for v in candidates if isinstance(v, dict) and isinstance(v.get('target'), str)] if isinstance(candidates, list) else []
-            duplicates = {target for target in reply_targets if reply_targets.count(target) > 1}
-            for index, value in enumerate(candidates if isinstance(candidates, list) else []):
-                try:
-                    reply = ResponseProposal.model_validate(value)
-                    if reply.target not in assigned or reply.target in used or reply.target in duplicates:
-                        diagnostics.append({'index': index, 'target': reply.target if reply.target in assigned else None,
-                            'code': 'duplicate_target' if reply.target in duplicates or reply.target in used else 'target_not_assigned'})
-                        continue
-                    current = assigned[reply.target]
-                    reply_catalog = review_scopes.get(reply.target, merged)
-                    checked = note(reply.reasoning, reply.evidence_refs, catalog=reply_catalog)
-                    replacement = None
-                    if reply.action == 'revise':
-                        if reply.replacement is None:
-                            diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_missing'})
-                            continue
-                        replacement = compile_insights({'insights': [reply.replacement.model_dump(mode='json')]},
-                            catalog=reply_catalog, role=role, revision=current.revision + 1, indices=[current.index], normalize_refs=True)
-                        if replacement.rejected:
-                            diagnostics.append({'index': index, 'target': reply.target, 'code': replacement.rejected[0].code})
-                            continue
-                        replacement = replacement.items[0]
-                        if replacement.status != 'accepted':
-                            diagnostics.extend({'index': index, 'target': reply.target, 'code': issue} for issue in replacement.issues)
-                            continue
-                    elif reply.replacement is not None:
-                        diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_unexpected'})
-                        continue
-                    role_responses.append(SavedResponse(target_id=current.insight_id, action=reply.action,
-                        reasoning=checked.rendered.reasoning, source_ids=checked.source_ids, note=checked,
-                        replacement_id=replacement.insight_id if replacement else None))
-                    if replacement:
-                        replacement_items.append(replacement.model_copy(update={'catalog_id': merged_id})
-                                                 if reply_catalog is not merged else replacement)
-                    used.add(reply.target)
-                except (ValueError, ValidationError) as exc:
-                    code = str(exc) if str(exc) in {'numeric_literal_unbound', 'numeric_scope', 'reference_unknown', 'source_unavailable'} else 'response_shape_invalid'
-                    target = value.get('target') if isinstance(value, dict) else None
-                    diagnostics.append({'index': index, 'target': target if isinstance(target, str) and target in assigned else None, 'code': code})
-                    continue
-            for target in assigned:
-                if target not in used and not any(d['target'] == target for d in diagnostics):
-                    diagnostics.append({'index': None, 'target': target, 'code': 'response_unavailable' if raw is None else 'target_missing'})
+            role_responses, replacement_items, diagnostics, used = parse_replies(raw, assigned)
+            missing = [target for target in assigned if target not in used]
+            for target in missing:
+                if not any(d['target'] == target for d in diagnostics):
+                    diagnostics.append({'index': None, 'target': target,
+                        'code': 'response_unavailable' if raw is None else 'target_missing'})
+            # Repair validation failures, not missing transport responses or explicit uncertainty.
+            if reply_repair and missing and isinstance(raw, dict):
+                unresolved = set(missing)
+                unresolved_ids = {assigned[target].insight_id for target in unresolved}
+                repaired = ask(stage, {**scoped_review_context(unresolved), 'assigned': missing,
+                    'reviews': [review for review in role_reviews if review.get('target_ref') in unresolved
+                                or review.get('target_id') in unresolved_ids],
+                    'issues': [{'target': d['target'], 'code': d['code']} for d in diagnostics
+                               if d['target'] in unresolved]}, 'repair')
+                parsed, replacements, issues, accepted = parse_replies(repaired, {target: assigned[target] for target in missing})
+                role_responses.extend(parsed)
+                replacement_items.extend(replacements)
+                diagnostics.extend({**issue, 'phase': 'repair'} for issue in issues)
+                diagnostics.extend({'index': None, 'target': target, 'code': 'repair_unresolved', 'phase': 'repair'}
+                                   for target in missing if target not in accepted)
             journal.put('insight.diagnostics.' + stage, diagnostics)
             journal.put(key, {'responses': [r.model_dump(mode='json') for r in role_responses],
                 'replacement_items': InsightBatch(items=tuple(replacement_items)).model_dump(mode='json')})

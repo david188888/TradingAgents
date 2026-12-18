@@ -143,8 +143,15 @@ class DimensionWinner(EvalModel):
     reason: str = Field(min_length=1)
 
 
+def pair_task_ids(pair: dict) -> tuple[str, str]:
+    """Resolve private orientations; retain read access to historical packs."""
+    if 'task_ids' in pair:
+        return pair['task_ids']['FWD'], pair['task_ids']['REV']
+    return f'{pair["pair_id"]}-FWD', f'{pair["pair_id"]}-REV'
+
+
 class PairJudgement(EvalModel):
-    pair_id: str = Field(pattern=r'^PAIR-[0-9]{3}-(?:FWD|REV)$')
+    pair_id: str = Field(pattern=r'^(?:PJT-[0-9a-f]{24}|PAIR-[0-9]{3}-(?:FWD|REV))$')
     ticker: str
     cutoff_date: date
     dimension_winners: dict[str, DimensionWinner]

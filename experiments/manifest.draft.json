@@ -1,0 +1,31 @@
+{
+  "status": "draft",
+  "cutoff_date": null,
+  "seeds": [1, 2],
+  "companies": [
+    {"ticker": "002475.SZ", "name": "立讯精密", "industry": "电子", "tier": "popular", "external_reference": true},
+    {"ticker": "002371.SZ", "name": "北方华创", "industry": "电子", "tier": "popular", "external_reference": false},
+    {"ticker": "601899.SH", "name": "紫金矿业", "industry": "有色金属", "tier": "popular", "external_reference": true},
+    {"ticker": "603993.SH", "name": "洛阳钼业", "industry": "有色金属", "tier": "popular", "external_reference": false},
+    {"ticker": "002078.SZ", "name": "太阳纸业", "industry": "轻工制造", "tier": "cold", "external_reference": true},
+    {"ticker": "603899.SH", "name": "晨光股份", "industry": "轻工制造", "tier": "cold", "external_reference": false},
+    {"ticker": "002311.SZ", "name": "海大集团", "industry": "农林牧渔", "tier": "cold", "external_reference": true},
+    {"ticker": "002299.SZ", "name": "圣农发展", "industry": "农林牧渔", "tier": "cold", "external_reference": false}
+  ],
+  "conditions": {
+    "A": {"model": "deepseek-v4.1-flash-1017", "challenge_enabled": false, "jev_verification_enabled": false},
+    "B": {"model": "deepseek-v4.1-flash-1017", "challenge_enabled": true, "jev_verification_enabled": false},
+    "C": {
+      "model": "deepseek-v4.1-flash-1017",
+      "challenge_enabled": true,
+      "jev_verification_enabled": true,
+      "jev_model": null,
+      "jev_fallback_model": null,
+      "jev_threshold_support": null,
+      "jev_threshold_conflict": null,
+      "jev_study_profile_sha256": null
+    }
+  },
+  "budget_guard": {"max_total_cny": "120", "max_single_run_cny": "8"},
+  "reservations_cny": null
+}

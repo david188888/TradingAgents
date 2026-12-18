@@ -4,13 +4,14 @@ import argparse
 import json
 from collections import defaultdict
 from difflib import SequenceMatcher
+from math import fsum
 from pathlib import Path
 
 from tradingagents.agents.schemas._insight import InsightReport
 from tradingagents.runtime.research_checkpoint import load_checkpoint
 from tradingagents.runtime.store import RunStore
 
-from .schemas import DIMENSIONS, WEIGHTS, PairJudgement, SingleJudgement
+from .schemas import DIMENSIONS, WEIGHTS, PairJudgement, SingleJudgement, pair_task_ids
 from .validate_judge import load_json, validate
 
 ERROR_VERDICTS = {'unsupported', 'contradicted', 'future_leakage'}
@@ -33,8 +34,51 @@ def _mean(values):
     return sum(values) / len(values) if values else None
 
 
-def _spread(values):
-    return abs(values[0] - values[1]) if len(values) == 2 else None
+def _by_company(rows):
+    companies = defaultdict(list)
+    for row in rows:
+        companies[row['ticker']].append(row)
+    return companies
+
+
+def _company_mean(companies, metric):
+    return _mean([_mean([r[metric] for r in items]) for items in companies.values()])
+
+
+def _condition_metrics(rows):
+    companies = _by_company(rows)
+    seed_errors = {
+        seed: {r['ticker']: r['claim_error_rate'] for r in rows if r['seed'] == seed}
+        for seed in (1, 2)
+    }
+    first, second = seed_errors[1], seed_errors[2]
+    seed_means = {f'seed_{seed}_claim_error_rate': _mean(list(errors.values()))
+                  for seed, errors in seed_errors.items()}
+    # Only compare equally covered seed means; partial runs may lack one side for a company.
+    seed_spread = (abs(seed_means['seed_1_claim_error_rate'] - seed_means['seed_2_claim_error_rate'])
+                   if first and first.keys() == second.keys() else None)
+    metrics = {
+        'reports': len(rows), 'companies': len(companies),
+        **{field: _company_mean(companies, field)
+           for field in ('claim_error_rate', 'strict_claim_error_rate', 'quality')},
+        'critical_error_rate': _company_mean(companies, 'critical'),
+        **seed_means,
+        'seed_spread': seed_spread,
+        'mean_within_company_seed_spread': _mean(
+            [abs(first[ticker] - second[ticker]) for ticker in sorted(first.keys() & second.keys())]
+        ),
+    }
+    for field, total in (('cost_cny', 'total_cost_cny'), ('upstream_cost_cny', 'upstream_cost_cny'),
+                         ('downstream_cost_cny', 'downstream_cost_cny')):
+        values = [r[field] for r in rows]
+        metrics[total] = fsum(values) if all(v is not None for v in values) else None
+    for field in ('section_completeness', 'specialist_success_rate'):
+        measured = _by_company([r for r in rows if r[field] is not None])
+        metrics[field] = _company_mean(measured, field)
+        metrics[f'{field}_reports'] = sum(len(items) for items in measured.values())
+    metrics['full_section_reports'] = (sum(r['section_completeness'] == 1 for r in rows)
+                                       if metrics['section_completeness_reports'] else None)
+    return metrics
 
 
 def aggregate_singles(judgements, blind):
@@ -49,28 +93,31 @@ def aggregate_singles(judgements, blind):
                      'claims': len(judgement.claims),
                      'cost_cny': record.get('total_cost_cny'),
                      'upstream_cost_cny': record.get('upstream_cost_cny'),
-                     'downstream_cost_cny': record.get('downstream_cost_cny')})
+                     'downstream_cost_cny': record.get('downstream_cost_cny'),
+                     'section_completeness': record.get('section_completeness'),
+                     'specialist_success_rate': record.get('specialist_success_rate')})
     by_condition = {}
     for condition in sorted({row['condition'] for row in rows}):
         subset = [row for row in rows if row['condition'] == condition]
-        companies = defaultdict(list)
-        for row in subset:
-            companies[row['ticker']].append(row)
-        company_error = {ticker: _mean([r['claim_error_rate'] for r in items]) for ticker, items in companies.items()}
-        spreads = [_spread([r['claim_error_rate'] for r in sorted(items, key=lambda r: r['seed'])])
-                   for items in companies.values()]
-        by_condition[condition] = {
-            'reports': len(subset), 'companies': len(companies),
-            'claim_error_rate': _mean(list(company_error.values())),
-            'strict_claim_error_rate': _mean([_mean([r['strict_claim_error_rate'] for r in items])
-                                              for items in companies.values()]),
-            'quality': _mean([_mean([r['quality'] for r in items]) for items in companies.values()]),
-            'critical_error_rate': _mean([_mean([float(r['critical']) for r in items]) for items in companies.values()]),
-            'seed_spread': _mean([value for value in spreads if value is not None]),
-            'total_cost_cny': sum(row['cost_cny'] or 0 for row in subset) if subset else None,
-        }
+        by_condition[condition] = _condition_metrics(subset)
         by_condition[condition]['dimension_means'] = _dimension_means(subset, judgements)
     return rows, by_condition
+
+
+def aggregate_industry_tiers(rows):
+    grouped = defaultdict(list)
+    for row in rows:
+        tier = 'hot' if row['tier'] == 'popular' else row['tier']
+        if tier in ('hot', 'cold'):
+            grouped[row['condition'], tier].append(row)
+    summary = []
+    for (condition, tier), items in sorted(grouped.items()):
+        companies = _by_company(items)
+        summary.append({'condition': condition, 'tier': tier, 'reports': len(items),
+                        'companies': len(companies),
+                        'claim_error_rate': _company_mean(companies, 'claim_error_rate'),
+                        'quality': _company_mean(companies, 'quality')})
+    return summary
 
 
 def _dimension_means(subset, judgements):
@@ -85,7 +132,8 @@ def _dimension_means(subset, judgements):
 def aggregate_pairs(pairs, blind):
     by_reason = defaultdict(list)
     for item in blind['pairs']:
-        forward, reverse = pairs.get(f'{item["pair_id"]}-FWD'), pairs.get(f'{item["pair_id"]}-REV')
+        forward_id, reverse_id = pair_task_ids(item)
+        forward, reverse = pairs.get(forward_id), pairs.get(reverse_id)
         if forward is None or reverse is None:
             continue
         alpha = forward.overall_winner
@@ -176,38 +224,48 @@ def main():
     singles = {path.stem: SingleJudgement.model_validate(load_json(path))
                for path in sorted((args.judge_outputs / 'single').glob('*.json'))
                if path.stem in blind['packs']}
+    known_pair_ids = {task_id for pair in blind['pairs'] for task_id in pair_task_ids(pair)}
     pairs = {path.stem: PairJudgement.model_validate(load_json(path))
              for path in sorted((args.judge_outputs / 'pairwise').glob('*.json'))
-             if path.stem in {f'{p["pair_id"]}-{s}' for p in blind['pairs'] for s in ('FWD', 'REV')}}
+             if path.stem in known_pair_ids}
     rows, by_condition = aggregate_singles(singles, blind)
     pair_summary = aggregate_pairs(pairs, blind)
     jev = jev_analysis(singles, blind)
     args.out.mkdir(parents=True, exist_ok=True)
     table_rows = [[condition, stats['reports'], _fmt(stats['claim_error_rate']),
                    _fmt(stats['strict_claim_error_rate']), _fmt(stats['quality'], 2),
-                   _fmt(stats['critical_error_rate']), _fmt(stats['seed_spread']),
-                   '--' if stats['total_cost_cny'] is None else f"{stats['total_cost_cny']:.2f}"]
+                   _fmt(stats['critical_error_rate']), _fmt(stats['seed_1_claim_error_rate']),
+                   _fmt(stats['seed_2_claim_error_rate']), _fmt(stats['seed_spread'])]
                   for condition, stats in by_condition.items()]
     _tex(args.out / 'summary_main_table.tex', 'A/B/C core ablation', 'tab:main',
-         ['Cond', 'N', 'Claim Err', 'Strict Err', 'Quality', 'Critical', 'Seed spread', 'Cost CNY'], table_rows)
+         ['Cond', 'N', 'Claim Err', 'Strict Err', 'Quality', 'Critical', 'Seed 1', 'Seed 2', 'Spread'],
+         table_rows)
+    cost_rows = [
+        [condition, *(_fmt(stats[field], 2) for field in
+                      ('upstream_cost_cny', 'downstream_cost_cny', 'total_cost_cny')),
+         _fmt(stats['section_completeness']),
+         '--' if stats['full_section_reports'] is None else
+         f"{stats['full_section_reports']}/{stats['section_completeness_reports']}",
+         _fmt(stats['specialist_success_rate'])]
+        for condition, stats in by_condition.items()
+    ]
+    _tex(args.out / 'summary_cost_completeness.tex', 'Reference cost (CNY) and coverage by condition',
+         'tab:cost-coverage', ['Cond', 'Upstream', 'Downstream', 'Stand-alone', 'Sections', 'All five', 'Specialist'],
+         cost_rows)
     external = [[stats['label'], stats['pairs'], stats['alpha_wins'], stats['beta_wins'], stats['ties_agreed'],
                  stats['position_flips'], _fmt(stats['position_consistency'])]
                 for stats in pair_summary.values()]
     _tex(args.out / 'summary_external_ref.tex', 'Swap-consistent pairwise outcomes', 'tab:pairs',
          ['Comparison', 'Pairs', 'Alpha', 'Beta', 'Tie', 'Flip', 'Pos. consistency'], external)
-    industry_rows = []
-    for condition in sorted({row['condition'] for row in rows}):
-        for tier in ('hot', 'cold'):
-            subset = [row for row in rows if row['condition'] == condition and row['tier'] == tier]
-            if subset:
-                industry_rows.append([condition, tier, len(subset), _fmt(_mean([r['claim_error_rate'] for r in subset])),
-                                      _fmt(_mean([r['quality'] for r in subset]), 2)])
-    if industry_rows:
+    industry = aggregate_industry_tiers(rows)
+    if industry:
+        industry_rows = [[row['condition'], row['tier'], row['reports'], row['companies'],
+                          _fmt(row['claim_error_rate']), _fmt(row['quality'], 2)] for row in industry]
         _tex(args.out / 'summary_industry_2x2.tex', 'Hot versus cold industry tiers', 'tab:tiers',
-             ['Cond', 'Tier', 'N', 'Claim Err', 'Quality'], industry_rows)
+             ['Cond', 'Tier', 'N', 'Companies', 'Claim Err', 'Quality'], industry_rows)
     (args.out / 'jev_error_analysis.json').write_text(json.dumps(jev, ensure_ascii=False, indent=2) + '\n')
     (args.out / 'summary.json').write_text(json.dumps(
-        {'validation': checked, 'reports': rows, 'by_condition': by_condition,
+        {'validation': checked, 'reports': rows, 'by_condition': by_condition, 'industry_tiers': industry,
          'pairs': pair_summary, 'jev': {k: v for k, v in jev.items() if k != 'cases'}},
         ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({'singles': len(singles), 'pairs': len(pairs), 'conditions': list(by_condition),

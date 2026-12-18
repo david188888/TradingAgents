@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .schemas import PairJudgement, SingleJudgement
+from .schemas import PairJudgement, SingleJudgement, pair_task_ids
 
 _FENCE = re.compile(r'^\s*```(?:json)?\s*|\s*```\s*$', re.I)
 
@@ -24,7 +24,7 @@ def load_json(path: Path):
 def validate(outputs: Path, blind: dict):
     errors, singles, pairs = [], {}, {}
     known_single = set(blind['packs'])
-    known_pair = {f'{item["pair_id"]}-{side}' for item in blind['pairs'] for side in ('FWD', 'REV')}
+    known_pair = {task_id for item in blind['pairs'] for task_id in pair_task_ids(item)}
     for path in sorted((outputs / 'single').glob('*.json')) if (outputs / 'single').is_dir() else ():
         try:
             value = SingleJudgement.model_validate(load_json(path))
@@ -50,7 +50,8 @@ def validate(outputs: Path, blind: dict):
         pairs[value.pair_id] = value
     consistency = {}
     for item in blind['pairs']:
-        forward, reverse = pairs.get(f'{item["pair_id"]}-FWD'), pairs.get(f'{item["pair_id"]}-REV')
+        forward_id, reverse_id = pair_task_ids(item)
+        forward, reverse = pairs.get(forward_id), pairs.get(reverse_id)
         if forward is None or reverse is None:
             continue
         # FWD names the alpha report Alpha; REV names it Beta. Alpha wins only if both agree.
