@@ -130,6 +130,8 @@ def test_parse_kline_row_maps_the_real_column_order():
         "High": 11.70,
         "Low": 10.30,
         "Volume": 17000.0,
+        "Amount": None,
+        "TurnoverRatePct": None,
     }
     # Explicitly pin the two indices that are the defect.
     assert parsed["Close"] == 10.60, "index 2 is the close, not the high"
@@ -173,7 +175,9 @@ def test_raw_and_qfq_are_separate_entry_points():
     assert provenance["price_basis"] == "raw"
     assert provenance["adjust_requested"] == "none"
     assert "pit_status" not in provenance
-    assert list(frame.columns) == ["Date", "Open", "Close", "High", "Low", "Volume"]
+    assert list(frame.columns) == [
+        "Date", "Open", "Close", "High", "Low", "Volume", "Amount", "TurnoverRatePct"
+    ]
 
     qfq_session = _FakeSession({"2026-09-28": _page("sh600519", "qfqday", _TDX2_ROWS)})
     qfq_frame, qfq_provenance = tencent_kline.get_a_share_kline_qfq_df(
@@ -325,7 +329,7 @@ def test_empty_data_node_with_code_zero_is_not_success(monkeypatch):
     session = _FakeSession({})
     monkeypatch.setattr(tencent_kline, "TENCENT_MAX_ROWS_PER_REQUEST", 5000)
 
-    with pytest.raises(ChinaDataUnavailableError, match="no kline data node"):
+    with pytest.raises(ChinaDataUnavailableError, match="no data node"):
         tencent_kline.get_a_share_kline_df(
             "600519.SH", "2001-01-01", "2026-09-28", session=session
         )
@@ -462,7 +466,8 @@ def test_provenance_records_units_convention_and_source():
 
     assert provenance["provider"] == "tencent"
     assert provenance["volume_unit"] == "lots (100 shares)"
-    assert provenance["column_order"] == "[date, OPEN, CLOSE, HIGH, LOW, VOLUME]"
+    assert provenance["column_order"].startswith("[date, OPEN, CLOSE, HIGH, LOW, VOLUME")
+    assert provenance["endpoint"] == "appstock/app/newfqkline/get"
     assert provenance["code"] == "sh600519"
     assert provenance["requested_start"] == "2026-09-01"
     assert provenance["requested_end"] == "2026-09-28"
@@ -482,7 +487,7 @@ def test_rendered_report_carries_the_ohlc_map_and_pit_status(monkeypatch):
     assert "# Price basis: qfq" in report
     assert "# PIT status: unverified" in report
     assert "NOT point-in-time verified" in report
-    assert "[date, OPEN, CLOSE, HIGH, LOW, VOLUME]" in report
+    assert "[date, OPEN, CLOSE, HIGH, LOW, VOLUME, exrights, TURNOVER_%, AMOUNT_10K_CNY]" in report
     # The rendered CSV must show the close in its own column, not as the high.
     assert "2026-09-28,11.1,10.6,11.7,10.3,17000.0" in report
     tencent_kline.assert_ohlc_invariant(
@@ -509,3 +514,54 @@ def test_raw_rendered_report_declares_the_unadjusted_basis(monkeypatch):
 def test_non_a_share_ticker_is_rejected():
     with pytest.raises(ChinaDataUnavailableError, match="not recognized as an A-share"):
         tencent_kline._tencent_code("AAPL")
+
+
+# ----------------------------------------------- newfqkline fields and hosts
+
+
+def test_parse_kline_row_reads_amount_and_turnover_from_newfqkline():
+    """newfqkline rows append exrights, turnover % and amount in 10k CNY."""
+    row = ["2026-12-18", "209.00", "205.30", "210.83", "205.25", "336356.00", {}, "0.79", "697440.25"]
+
+    parsed = tencent_kline._parse_kline_row(row)
+
+    assert parsed["Close"] == 205.30 and parsed["High"] == 210.83
+    assert parsed["Amount"] == 6974402500.0
+    assert parsed["TurnoverRatePct"] == 0.79
+
+
+def test_failed_host_falls_through_to_the_next_one():
+    page = _page("sh600519", "day", _TDX2_ROWS)
+
+    class _FlakySession(_FakeSession):
+        def get(self, url, params=None, headers=None, timeout=None):
+            self.requests.append(url)
+            if url.startswith(tencent_kline.TENCENT_KLINE_HOSTS[0]):
+                return _FakeResponse({}, status_code=501)
+            return _FakeResponse(page)
+
+    session = _FlakySession({})
+    frame, _ = tencent_kline.get_a_share_kline_df(
+        "600519.SH", "2026-09-01", "2026-09-28", session=session
+    )
+
+    assert len(frame) == len(_TDX2_ROWS)
+    assert session.requests[:2] == [
+        host + tencent_kline.TENCENT_KLINE_PATH for host in tencent_kline.TENCENT_KLINE_HOSTS[:2]
+    ]
+
+
+def test_bse_keeps_qfq_unavailable_and_drops_unreliable_amounts():
+    rows = [r + [{}, "0.71", "4817.81"] for r in _TDX2_ROWS]
+    session = _FakeSession({}, default=_page("bj920982", "qfqday", rows))
+    with pytest.raises(ChinaDataUnavailableError, match="BSE"):
+        tencent_kline.get_a_share_kline_qfq_df(
+            "920982.BJ", "2026-09-01", "2026-09-28", session=session
+        )
+    assert session.requests == []
+
+    raw = _FakeSession({}, default=_page("bj920982", "day", rows))
+    frame, _ = tencent_kline.get_a_share_kline_df(
+        "920982.BJ", "2026-09-01", "2026-09-28", session=raw
+    )
+    assert frame["Amount"].isna().all() and frame["TurnoverRatePct"].isna().all()

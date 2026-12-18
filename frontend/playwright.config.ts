@@ -34,8 +34,8 @@ export default defineConfig({
   webServer: {
     // The workbench specs exercise the real FastAPI + SSE + artifact pipeline,
     // so the server under test is scripts/e2e_server.py (same-origin SPA +
-    // API), not the bare Vite dev server. Point TRADINGAGENTS_E2E_PYTHON at
-    // the project's interpreter when `python` is not the conda env.
+    // API), not the bare Vite dev server. Export TRADINGAGENTS_E2E_PYTHON as the
+    // repository's `.venv/bin/python`; uv does not put a bare `python` on PATH.
     command: `${
       runtimeProcess?.env.TRADINGAGENTS_E2E_PYTHON ?? "python"
     } ../scripts/e2e_server.py`,

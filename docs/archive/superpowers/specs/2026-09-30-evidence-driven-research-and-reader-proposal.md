@@ -7,7 +7,7 @@ Do not use this document as evidence of current implementation behavior.
 日期：2026-09-30。核对基线：main `b68fee8`。本文件是拟议方案，不是当前运行契约。
 配套[交互阅读样稿](../prototypes/2026-09-30-unified-research-reader.html)仅使用模拟材料，不能作为真实研究、接口或研究质量证明。
 
-本文正文保留 2026-09-30 的问题诊断与方案；其中的缺口描述不代表今天仍未实现。工程进度与待验收项见[总实施计划](../plans/2026-09-30-evidence-driven-research-implementation.md)，当前运行行为见[原生运行说明](../../operations/evidence-research.md)和[文档索引](../../README.md)。
+本文正文保留 2026-09-30 的问题诊断与方案；其中的缺口描述不代表今天仍未实现。工程进度与待验收项见[总实施计划](../plans/2026-09-30-evidence-driven-research-implementation.md)，当前运行行为见[原生运行说明](../../../operations/evidence-research.md)和[文档索引](../../README.md)。
 
 ## 1. 目标与已确认范围
 
@@ -223,7 +223,7 @@ Do not use this document as evidence of current implementation behavior.
 
 ## 13. 研究依据与当前代码
 
-- [当前架构](../../../ARCHITECTURE.md)、[Reader 架构](../../architecture/research-reader.md)、[catalyst 当前限制](../../operations/catalyst-research.md)。
+- [当前架构](../../../../ARCHITECTURE.md)、[Reader 架构](../../../architecture/research-reader.md)、[catalyst 当前限制](../../../operations/catalyst-research.md)。
 - `execution/catalyst_runner.py`、`graph/catalyst_workflow.py`：已有有界流程，反证后直接综合，缺独立执行验证阶段。
 - `agents/schemas/_research_case.py`、`_catalyst_research.py`、`research/research_package.py`：复用证据化/未知与来源家族基础。
 - `dataflows/risk_metrics.py`、`research/valuation.py`：量化与估值基础，风险计算初始财富回撤反例已复现。

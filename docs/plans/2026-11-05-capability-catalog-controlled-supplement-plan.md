@@ -12,7 +12,7 @@
 
 **Tech Stack:** Python/Pydantic、现有 durable journal / BudgetLedger、pytest、现有 search coordinator。
 
-**Spec:** [数据能力目录与受控补证工具层](../superpowers/specs/2026-11-05-capability-catalog-controlled-supplement-design.md)
+**Spec:** [数据能力目录与受控补证工具层](../archive/superpowers/specs/2026-11-05-capability-catalog-controlled-supplement-design.md)
 
 Status: Tasks 1–6 complete and live-verified on 2026-11-05. Task 5 decision: capability supplement stays always-on, so no `default_config` enable/per-role-limit key was added; per-role limit is code-frozen and the audit reading path is documented (design §13.1). Later work is recorded in design §13.2–§13.5: three extra cards, the CNINFO title-keyword fix, the remaining cards with BudgetedSession and Audit Center rendering, and the challenge-review fix. Acceptance records: [capability supplements](../reviews/2026-11-05-capability-supplement-live-acceptance.md), [challenge diagnostics](../reviews/2026-11-05-challenge-review-diagnostics.md).
 

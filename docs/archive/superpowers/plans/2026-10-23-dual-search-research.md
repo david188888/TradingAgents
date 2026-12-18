@@ -11,7 +11,7 @@
 **Spec:** [已批准设计](../specs/2026-10-23-dual-search-research-design.md)。执行者必须先读设计及 root、`tradingagents/`、`frontend/` 的 `AGENTS.md`。
 
 Status: Historical — 2026-10-24 已完成任务 1–11 的实现、离线验收及独立审查修复。
-实施结果见[收尾记录](../../reviews/2026-10-24-dual-search-closeout.md)；现役行为见[双路搜索合同](../../contracts/dual-search-research.md)。
+实施结果见[收尾记录](../../../reviews/2026-10-24-dual-search-closeout.md)；现役行为见[双路搜索合同](../../../contracts/dual-search-research.md)。
 以下步骤、预期结果及未勾选清单保留制定时的写法，不代表当前开放待办。
 **Do not use this document as evidence of current implementation behavior.**
 

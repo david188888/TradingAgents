@@ -8,16 +8,15 @@ For module ownership read [architecture](../../ARCHITECTURE.md); for machine bou
 
 ## Start Web research
 
-Requires Python 3.10+. Reuse the existing Conda environment:
+Requires Python 3.10+. Dependencies live in the repository `.venv` and are managed by `uv`:
 
 ```bash
-conda activate tradingagents
-python -m pip install -e ".[china,web]" --index-url https://pypi.org/simple
+uv sync --all-extras
 cp .env.example .env  # First setup only; preserve an existing local file.
-tradingagents web --port 8765 --open
+uv run tradingagents web --port 8765 --open
 ```
 
-If no such environment exists, create it once as shown in the [README](../../README.md#快速开始).
+See the [README](../../README.md#快速开始) for a clean clone.
 The server binds only to `127.0.0.1` and includes its SPA; Node.js is not needed at runtime.
 Run one server per run-store directory. Changes to environment configuration require a restart.
 
@@ -30,7 +29,7 @@ The Web server does not load the CLI's `tradingagents.local.json`.
 
 | Purpose | Configuration |
 | --- | --- |
-| Research model | Select provider plus specialist/challenge and synthesis models in the workbench. API providers need their own key. Defaults are DeepSeek `deepseek-flash` for both tiers. Tencent Hunyuan (`hunyuan`, TokenHub endpoint, `HUNYUAN_API_KEY`) offers `hy4-preview`, uses JSON Schema output and keeps the model's default `high` reasoning; it accepts no stage effort. |
+| Research model | Select provider plus specialist/challenge and synthesis models in the workbench. API providers need their own key. Defaults are DeepSeek `deepseek-flash` for both tiers. Tencent Hunyuan (`hunyuan`, TokenHub endpoint, `HUNYUAN_API_KEY`) offers `hy4-preview`, uses JSON Schema output and keeps the model's default `high` reasoning; it accepts no stage effort. Xiaomi MiMo (`mimo`) uses the Anthropic protocol with `MIMO_API_KEY` and an optional `MIMO_BASE_URL`. Azure OpenAI (`azure`) requires `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` and `OPENAI_API_VERSION`; the model name selects the deployment. |
 | Stage models (optional) | The collapsed **分阶段模型（高级）** panel overrides provider, model and effort for operating, event and market specialists, challenge and synthesis. Unset rows inherit the two tiers; each response follows its specialist. Every selected provider needs its key; ChatGPT stages share the signed-in account. |
 | ChatGPT research | Choose ChatGPT subscription and complete official sign-in; use the returned account catalog. See [account setup](chatgpt-subscription.md). |
 | Search, independently of research model | `DEEPSEEK_API_KEY` for Search/Fetch and `TAVILY_API_KEY` or comma-separated `TAVILY_API_KEYS` for Search/Extract. ChatGPT login supplies neither. |

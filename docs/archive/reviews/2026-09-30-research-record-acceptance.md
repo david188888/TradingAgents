@@ -10,7 +10,7 @@ Do not use this document as evidence of current implementation behavior.
 
 Do not use this document as evidence of current implementation behavior.
 
-对应[实施计划 B 与 D 的有限接入](../../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。产品范围继续覆盖公司研究、催化研究和持仓复盘；research-only。当前行为见[机器契约说明](../../contracts/research-record.md)，本记录不代表完整流程迁移或判断准确率验收。
+对应[实施计划 B 与 D 的有限接入](../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。产品范围继续覆盖公司研究、催化研究和持仓复盘；research-only。当前行为见[机器契约说明](../../contracts/research-record.md)，本记录不代表完整流程迁移或判断准确率验收。
 
 ## 已实施
 

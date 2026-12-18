@@ -1,7 +1,7 @@
 # 审计中心阅读整理
 
 - **Status: Historical** — Do not use this document as evidence of current implementation behavior.
-- 已实施的阅读行为见[Reader架构](../../architecture/research-reader.md)，重试边界见[运行观测](../../operations/observability-replay.md)。
+- 已实施的阅读行为见[Reader架构](../../../architecture/research-reader.md)，重试边界见[运行观测](../../../operations/observability-replay.md)。
 - 用户已批准：默认展示研究可用性、失败位置与原因、资料缺口；技术记录收进独立入口；环节详情移除执行统计。
 
 ## 范围与职责

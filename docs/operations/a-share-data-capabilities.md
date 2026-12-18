@@ -90,18 +90,17 @@ scope; unavailable/partial/unknown cannot become “nothing happened”. Supplem
 ## Installation and TDX boundary
 
 ```bash
-conda activate tradingagents
-python -m pip install -e ".[china,web]" --index-url https://pypi.org/simple
-python -m pip check
+uv sync --all-extras
+uv pip check
 ```
 
 The default china extra includes PDF/spreadsheet parsers, AKShare, baostock and Tushare, but excludes
 mootdx. mootdx 0.11.x's httpx/tenacity constraints conflict with the maintained Web/model stack;
-do not force it in with `--no-deps`. If `pip check` identifies that conflict in an old installation,
-remove the conflicting mootdx SDK and reinstall the supported combination. Keep user data intact.
-TDX package HEAD witnesses in the native calendar do not require the mootdx SDK.
+do not force it in with `--no-deps`. If `uv pip check` identifies that conflict in an
+old installation, remove the conflicting mootdx SDK and reinstall the supported combination. Keep
+user data intact. TDX package HEAD witnesses in the native calendar do not require the mootdx SDK.
 
-For clean resolution diagnostics use `pip install --dry-run --ignore-installed -e ".[china,web]"`.
+For clean resolution diagnostics use `uv pip install --dry-run --ignore-installed -e ".[china,web]"`.
 That checks dependency resolution rather than only metadata; it does not install the project.
 
 ## Supplemental tools and known limits

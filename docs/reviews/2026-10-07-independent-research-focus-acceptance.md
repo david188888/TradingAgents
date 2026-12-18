@@ -4,7 +4,7 @@ Status: Historical
 
 Do not use this document as evidence of current implementation behavior.
 
-2026-10-07。依据用户确认的 [方案 A 规格](../superpowers/specs/2026-10-07-independent-research-and-focus-response-design.md)，实现新运行 V6。当前行为以 [Web 操作](../operations/evidence-research.md)、[记录契约](../contracts/research-record.md)与代码为准。
+2026-10-07。依据用户确认的 [方案 A 规格](../archive/superpowers/specs/2026-10-07-independent-research-and-focus-response-design.md)，实现新运行 V6。当前行为以 [Web 操作](../operations/evidence-research.md)、[记录契约](../contracts/research-record.md)与代码为准。
 
 ## 已实现与核对
 

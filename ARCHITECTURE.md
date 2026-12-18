@@ -6,7 +6,7 @@ TradingAgents is an A-share company-research application with CLI and loopback W
 
 ## Entry and execution
 
-`tradingagents web --port 8765 --open` starts FastAPI and the bundled React SPA. `tradingagents analyze --ticker 002130` runs synchronously in the terminal. Adapters construct the same `AnalysisRequest` and invoke `NativeRunner`; execution stays independent of HTTP and terminal presentation.
+`tradingagents web --port 8765 --open` starts FastAPI and the bundled React SPA. `tradingagents analyze --ticker 002130` runs synchronously in the terminal. CLI preflight and JSONL are adapter features; numbered Markdown is an optional read-side projection. Adapters construct the same `AnalysisRequest` and invoke `NativeRunner`; execution stays independent of HTTP and terminal presentation.
 
 ```mermaid
 flowchart LR
@@ -14,8 +14,13 @@ flowchart LR
   UI[React workbench] --> W[Web API and scheduler]
   W --> E
   E --> D[Qualified sources and frozen facts]
-  D --> K[V9 Insight research]
-  K --> P[Validated report and publication barrier]
+  D --> K[Isolated specialist Insights]
+  K --> C[Bounded supplements<br/>capability catalog · dual search]
+  C -->|only affected specialists reopen| K
+  K --> V[Decision verification]
+  V -->|Insights needing challenge| H[Challenge and author reply]
+  V --> P[Synthesis and publication barrier]
+  H --> P
   P --> S[Durable run store]
   S --> R[Insight Reader and Markdown]
 ```

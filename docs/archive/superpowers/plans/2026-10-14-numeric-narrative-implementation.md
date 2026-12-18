@@ -5,7 +5,7 @@
 - Design approved by the user on 2026-10-14: [numeric narrative design](../specs/2026-10-14-numeric-narrative-design.md).
 - Current contracts remain in [the documentation index](../../README.md).
 - Implemented locally on 2026-10-14; the current behavior is owned by the
-  [numeric narrative contract](../../contracts/numeric-narrative.md).
+  [numeric narrative contract](../../../contracts/numeric-narrative.md).
 
 ## Delivery tasks
 

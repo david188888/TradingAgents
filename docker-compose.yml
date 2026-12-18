@@ -1,3 +1,13 @@
+# Container research runs the terminal entry point, for example:
+#   docker compose run --rm tradingagents analyze --ticker 002130 --show
+# The image installs the China A-share data chain and Web dependencies so that
+# analysis works inside the container without extra installs.
+#
+# `tradingagents web` stays a host-side workflow: the Web workbench binds only
+# to 127.0.0.1 by design (see tradingagents/web/cli.py), so a published
+# container port would not follow the local security boundary. Run the Web
+# workbench directly on the host instead.
+
 services:
   tradingagents:
     build: .

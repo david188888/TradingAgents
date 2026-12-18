@@ -10,7 +10,7 @@ Do not use this document as evidence of current implementation behavior.
 
 Do not use this document as evidence of current implementation behavior.
 
-日期：2026-10-02。本批承接[数据整合验收](2026-10-02-research-data-integration-acceptance.md)与已认可的[总体实施计划](../../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。当前契约以[共享研究记录](../../contracts/research-record.md)和代码为准。
+日期：2026-10-02。本批承接[数据整合验收](2026-10-02-research-data-integration-acceptance.md)与已认可的[总体实施计划](../superpowers/plans/2026-09-30-evidence-driven-research-implementation.md)。当前契约以[共享研究记录](../../contracts/research-record.md)和代码为准。
 
 ## 交付范围
 

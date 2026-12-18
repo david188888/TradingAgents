@@ -5,10 +5,10 @@ Status: Current
 CLI and Web execute the same V9 Insight workflow. Only A-share common stocks and company research are supported. Older multi/bear debate, catalyst executors and V1–V8 reading/recovery are removed; user files are never migrated or deleted automatically.
 
 ```bash
-conda activate tradingagents
-tradingagents analyze --ticker 002130 --show
-tradingagents analyze --ticker 600519 --focus "经营现金流是否支持利润增长？" --output report.md
-tradingagents analyze --resume RUN_ID
+# First setup: uv sync --all-extras
+uv run tradingagents analyze --ticker 002130 --show
+uv run tradingagents analyze --ticker 600519 --focus "经营现金流是否支持利润增长？" --output report.md
+uv run tradingagents analyze --resume RUN_ID
 ```
 
 The default cutoff is today's Asia/Shanghai date. `--date YYYY-MM-DD` explicitly sets the research cutoff; future dates are rejected, as in Web. `--provider`, `--quick-model`, `--deep-model` and `--language Chinese|English` override local JSON, which overrides environment-backed defaults. Selecting another provider selects that provider's catalog defaults when available; providers without catalog defaults require explicit model IDs.
@@ -40,6 +40,19 @@ Set `run.jev_model` to `typesafe/jev-1.14` in local JSON to reverse the order, o
 `run.jev_verification_enabled` to `false` to disable the stage. See
 [Decision verification and Challenge](evidence-research.md#decision-verification-and-challenge)
 for the shared fallback and failure rules.
+
+### Preflight and scripting
+
+```bash
+tradingagents analyze --ticker 002130 --plan
+tradingagents analyze --ticker 002130 --json --output report.md --citation-style numbered > events.jsonl
+tradingagents analyze --resume RUN_ID --json
+```
+
+- `--plan` previews a **new** request: resolved ticker, cutoff, model routing, language, search and decision verification switches, and configured execution timeout. It does not start a run, access an account, fetch data, or check provider credentials and quotas. Edit the flags or config before running the command without `--plan`. Combine it with `--json` for a single machine-readable plan record.
+- `--json` is non-interactive: provide `--ticker`, a configured `run.ticker`, or `--resume`. The CLI does not display Markdown on stdout in this mode; use `--output` for an additional file. Diagnostics go to stderr. Stdout is JSON Lines with `schema_version: 1`: `command.started` marks an accepted run command, durable event lines carry `type`, `run_id`, `sequence`, `timestamp`, `actor_id`, and `status` without internal payloads, and `command.result` is the command's terminal record. Completed resume skips execution and may produce no new durable events. CLI argument parser errors can occur before the stream starts.
+- Exit codes: **0** for a plan or verified publication with successful requested export, **1** for command failure (including export or stream output failure), **2** for invalid arguments or request configuration, and **130** for interruption. Check the terminal `command.result`, not just `run.completed`: an export can fail after research is published (`status: "failed"`, `reason: "report_output"`, `published: true`). A pipe already closed at the initial JSONL write stops the command without dispatch; losing the stream after dispatch does not rewrite the durable outcome. There is no separate exit code for a stage hitting its local budget.
+- `--citation-style numbered` applies only to a requested `--output` or interactive `--show`. It numbers sources, not saved opinions, and keeps unresolved references visible. `--output` in numbered or JSON mode must be outside the run store. The canonical saved Markdown, Insight JSON and Web Reader are not renumbered.
 
 ### Saved runs and recovery
 
