@@ -1,11 +1,15 @@
 """Tencent bars (fqkline) -- daily/weekly/monthly, raw and forward-adjusted.
 
-Endpoints (no credentials, not IP-banned, not rate-limited):
-  raw  -> https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=<code>,day,,,<n>
-  qfq  -> ...&fq=qfq
+Endpoint (no credentials): ``/appstock/app/newfqkline/get`` with
+``param=<code>,<period>,<start>,<end>,<n>,<adjust>`` on three hosts that share
+one backend (see :data:`TENCENT_KLINE_HOSTS`); a host that fails is skipped for
+the next.  The older ``fqkline/get`` path intermittently answered HTTP 501 and
+spliced cached history with the live quote (a-stock-data v3.11.1).  A
+2026-12-18 probe matched both paths bar-for-bar on raw and qfq daily rows.
 
 **Column order is NOT OHLC.**  Each row is
-``[date, OPEN, CLOSE, HIGH, LOW, VOLUME, ...]`` -- index 2 is the *close* and
+``[date, OPEN, CLOSE, HIGH, LOW, VOLUME, exrights, TURNOVER_%, AMOUNT_10K_CNY, ...]``
+-- index 2 is the *close* and
 index 3 is the *high*.  Reading it as the intuitive ``[O, H, L, C]`` produces
 silently wrong high/low values with no error raised.  Proven twice on
 2026-09-29 (capability-probe-2026-09-29.md §2.1): a max/min invariant over 4
@@ -25,9 +29,10 @@ payload:
 * ``fq=qfq`` can come back as an unadjusted ``day`` key with HTTP 200 and an
   empty ``msg``.  That is a **silent downgrade to raw**, so the qfq path treats
   a missing ``qfqday`` key as ``unavailable`` rather than falling back.
-* There is no ``total``/``count``/``more`` marker, and the effective per-request
-  cap is 640 rows (larger ``count`` values silently return 640; >= 2100 returns
-  ``param error`` with ``code: 0``).  Truncation must be detected locally.
+* There is no ``total``/``count``/``more`` marker and the start date is
+  ignored: a page is the latest ``count`` rows at or before ``end``.  Pages are
+  kept at 640 rows (>= 2100 returns ``param error`` with ``code: 0``), so
+  truncation must be detected locally.
 * ``day`` requests include today's *unfinished* bar while ``qfq`` requests do
   not, so the two paths disagree on "last complete session".  Both are filtered
   to the last *settled* session and the caller's ``end_date`` is honoured.
@@ -54,7 +59,12 @@ from .ticker_utils import is_a_share_ticker, normalize_ticker_symbol, to_akshare
 
 logger = logging.getLogger(__name__)
 
-TENCENT_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+TENCENT_KLINE_HOSTS = (
+    "https://web.ifzq.gtimg.cn",
+    "https://proxy.finance.qq.com/ifzqgtimg",
+    "https://ifzq.gtimg.cn",
+)
+TENCENT_KLINE_PATH = "/appstock/app/newfqkline/get"
 
 # Bar periods the fqkline endpoint serves.  The response key is the period name
 # itself, or ``qfq<period>`` on the adjusted series, so both the request and the
@@ -73,9 +83,9 @@ _PERIOD_GRANULARITY = {"day": "daily", "week": "weekly", "month": "monthly"}
 # Human label used in the rendered title.
 _PERIOD_LABEL = {"day": "daily", "week": "weekly", "month": "monthly"}
 
-# Probe 2026-09-29 §2.4: count=1000/1500/2000 all return exactly 640 rows, and
-# >=2100 returns {"code":0,"msg":"param error","data":[]} -- i.e. the endpoint
-# reports success while dropping the request.  640 is the real ceiling.
+# The old path capped pages at 640 rows; the new one serves more, but >=2100
+# returns {"code":0,"msg":"param error","data":[]}.  640 matches a-stock-data's
+# tested segment size, and the backward walk is page-size independent.
 TENCENT_MAX_ROWS_PER_REQUEST = 640
 # Sending a larger count earns a `param error` instead of more rows.
 TENCENT_REQUEST_ROW_CAP = 2000
@@ -120,15 +130,16 @@ def _tencent_code(ticker: str) -> str:
 def _parse_kline_row(row: list[Any]) -> dict[str, Any] | None:
     """Map one Tencent kline row onto the local OHLCV schema.
 
-    The positional layout is ``[date, OPEN, CLOSE, HIGH, LOW, VOLUME, ...]``.
-    Getting this wrong is silent, so the mapping is spelled out rather than
-    zipped and the OHLC ordering is validated in
-    :func:`assert_ohlc_invariant`.
+    The positional layout is ``[date, OPEN, CLOSE, HIGH, LOW, VOLUME,
+    exrights, TURNOVER_%, AMOUNT_10K_CNY, ...]``.  Getting this wrong is
+    silent, so the mapping is spelled out rather than zipped and the OHLC
+    ordering is validated in :func:`assert_ohlc_invariant`.  Amount (CNY) and
+    turnover are optional: a row without them keeps its prices.
     """
     if not isinstance(row, (list, tuple)) or len(row) < 6:
         return None
     try:
-        return {
+        parsed = {
             "Date": str(row[0]),
             "Open": float(row[1]),
             "Close": float(row[2]),
@@ -138,6 +149,12 @@ def _parse_kline_row(row: list[Any]) -> dict[str, Any] | None:
         }
     except (TypeError, ValueError):
         return None
+    try:
+        parsed["Amount"] = round(float(row[8]) * 10000, 2)
+        parsed["TurnoverRatePct"] = float(row[7])
+    except (IndexError, TypeError, ValueError):
+        parsed["Amount"] = parsed["TurnoverRatePct"] = None
+    return parsed
 
 
 def assert_ohlc_invariant(frame: pd.DataFrame, *, context: str = "") -> None:
@@ -187,39 +204,35 @@ def _request_page(
         # a successful JSON response with no day series (live probe 2026-10-03).
         param += ","
     http = session or requests
-    try:
-        resp = http.get(
-            TENCENT_KLINE_URL,
-            params={"param": param},
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=10,
-        )
-    except requests.RequestException as exc:
-        raise ChinaDataUnavailableError(
-            f"Tencent kline request failed for {code}: {type(exc).__name__}"
-        ) from exc
-    if resp.status_code != 200:
-        raise ChinaDataUnavailableError(
-            f"Tencent kline endpoint returned HTTP {resp.status_code} for {code}."
-        )
-    try:
-        body = resp.json()
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise ChinaDataUnavailableError(
-            f"Tencent kline response for {code} was not valid JSON."
-        ) from exc
-    if not isinstance(body, dict):
-        raise ChinaDataUnavailableError(
-            f"Tencent kline response for {code} was not a JSON object."
-        )
-    # `code: 0` is returned even for `msg: "param error"`, so the data shape --
-    # not the status field -- is what distinguishes a real page.
-    if not body.get("data"):
-        raise ChinaDataUnavailableError(
-            f"Tencent returned no kline data node for {code} "
-            f"(msg={body.get('msg')!r})."
-        )
-    return body
+    failures = []
+    for host in TENCENT_KLINE_HOSTS:
+        try:
+            resp = http.get(
+                host + TENCENT_KLINE_PATH,
+                params={"param": param},
+                headers={"User-Agent": "Mozilla/5.0", "Referer": "https://gu.qq.com/"},
+                timeout=10,
+            )
+        except requests.RequestException as exc:
+            failures.append(f"{host}: {type(exc).__name__}")
+            continue
+        if resp.status_code != 200:
+            failures.append(f"{host}: HTTP {resp.status_code}")
+            continue
+        try:
+            body = resp.json()
+        except (ValueError, json.JSONDecodeError):
+            failures.append(f"{host}: invalid JSON")
+            continue
+        # `code: 0` is returned even for `msg: "param error"`, so the data
+        # shape -- not the status field -- is what distinguishes a real page.
+        if isinstance(body, dict) and body.get("data"):
+            return body
+        msg = body.get("msg") if isinstance(body, dict) else None
+        failures.append(f"{host}: no data node (msg={msg!r})")
+    raise ChinaDataUnavailableError(
+        f"Tencent kline unavailable for {code} on every host: " + "; ".join(failures)
+    )
 
 
 def _node_rows(body: dict[str, Any], code: str, key: str) -> list[list[Any]]:
@@ -430,6 +443,13 @@ def _tencent_kline_df(
     if period not in TENCENT_KLINE_PERIODS:
         raise ValueError(f"period must be one of {TENCENT_KLINE_PERIODS!r}")
     code = _tencent_code(ticker)
+    if code.startswith("bj") and adjust == "qfq":
+        # The old path answered BSE qfq requests with raw bars, so BSE qfq was
+        # never served.  The new path returns a qfq key, but its BSE amounts
+        # disagree with THS (a-stock-data v3.11.1), so the policy is unchanged.
+        raise ChinaDataUnavailableError(
+            f"Tencent forward-adjusted bars are not served for BSE ticker {code}."
+        )
     effective_end = _settled_through(end_date, period=period, now=now)
     if effective_end < start_date:
         raise ChinaDataUnavailableError(
@@ -455,9 +475,12 @@ def _tencent_kline_df(
     # Drop an in-progress trailing bar if one slipped through (suspended or
     # delayed sessions can leave today's bar present after 15:00 elsewhere).
     assert_ohlc_invariant(frame, context=f"{code} {adjust} {period}")
+    if code.startswith("bj"):
+        # Tencent BSE amounts disagree with THS (a-stock-data v3.11.1).
+        frame["Amount"] = frame["TurnoverRatePct"] = None
     provenance = {
         "provider": "tencent",
-        "endpoint": "appstock/app/fqkline/get",
+        "endpoint": TENCENT_KLINE_PATH.lstrip("/"),
         "code": code,
         "period": period,
         "granularity": _PERIOD_GRANULARITY[period],
@@ -466,8 +489,9 @@ def _tencent_kline_df(
         "requested_start": start_date,
         "requested_end": end_date,
         "settled_through": effective_end,
-        "column_order": "[date, OPEN, CLOSE, HIGH, LOW, VOLUME]",
+        "column_order": "[date, OPEN, CLOSE, HIGH, LOW, VOLUME, exrights, TURNOVER_%, AMOUNT_10K_CNY]",
         "volume_unit": "shares" if code.startswith(("sh688", "sh689")) else "lots (100 shares)",
+        "amount_unit": "CNY (source reports 10k CNY)",
         **walk,
     }
     if adjust == "qfq":
@@ -528,6 +552,7 @@ def _render(frame: pd.DataFrame, provenance: dict[str, Any], *, title: str) -> s
         f"# Price basis: {basis}",
         f"# Settled through: {provenance['settled_through']}",
         f"# Volume unit: {provenance['volume_unit']}.",
+        f"# Amount unit: {provenance['amount_unit']}; TurnoverRatePct is percent.",
         f"# Provenance: {json.dumps(provenance, ensure_ascii=False, sort_keys=True)}",
     ]
     if basis == "qfq":
