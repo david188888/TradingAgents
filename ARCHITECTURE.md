@@ -33,13 +33,14 @@ Dedicated interfaces collect company and quantitative data; DeepSeek/Tavily add 
 | --- | --- |
 | Consumer-neutral request, execution and model dispatch | `execution/models.py`, `native_runner.py`, `insight_model.py`, per-stage routing in `llm_clients/stage_models.py` |
 | V9 sequence, review, response, web/capability supplements and synthesis | `graph/insight_research.py`, `execution/insight_search.py`, `execution/insight_capability.py`, `execution/capability_gateway.py`, `research/insights.py` |
-| Decision verification and targeted challenge | `graph/insight_research.py` (`jev_verify`), `execution/insight_model.py`, `llm_clients/decisions_client.py` |
+| Decision verification and targeted challenge | `graph/insight_research.py` (`jev_verify`), `research/jev_gate.py` (study qualification and routing), `execution/insight_model.py`, `llm_clients/decisions_client.py` |
 | Public Insight report and reference/numeric validation | `agents/schemas/_insight.py`, `research/insight_report.py` |
 | Source collection, routing and the model-facing capability catalog | `dataflows/search_sources.py`, `native_sources.py`, `minimum_sources.py`, `capability_catalog.py` |
 | Source coverage, evidence admission and calculations | `dataflows/coverage.py`, `research/evidence_freeze.py`, `native_record.py`, `research/` |
 | Append-only attempts, budgets, events and report publication | `runtime/`, `execution/budget.py`, `native_publication.py` |
 | HTTP, scheduling and saved projections | `web/` |
 | Terminal configuration, lifecycle and presentation | `cli/config.py`, `cli/research.py`, `cli/main.py` |
+| Research experiments (not used by product runs) | `experiments/course_study/` (runners, offline evaluation), `tradingagents/experiments/` (frozen-input fork, course Jev profile) |
 | Browser transport and presentation | `frontend/src/api/`, `state/`, `hooks/`, `components/` |
 
 Dependency direction is adapters → execution/runtime → graph/research/dataflows/domain schemas. Provider I/O stays outside the graph. Native collection and the capability gateway own source selection. The collector passes captured sources and capability outcomes through an in-memory draft. V9 builds the saved `EvidenceRecord` from those inputs, then derives specialist views from its admitted facts. Source and numeric schema versions identify individual contracts.

@@ -2,12 +2,16 @@
 import json
 from datetime import date
 
+import pytest
+
 from tests.test_insight_protocol import catalog, proposal
 from tests.test_insight_research import response
 from tests.v9_fixtures import journal_setup as setup
 from tradingagents.agents.schemas._insight import EvidenceCard
+from tradingagents.execution.insight_model import InsightUnavailable
 from tradingagents.graph.insight_research import catalog_prompt, run_insight_research
 from tradingagents.research.evidence_retrieval import retrieve_evidence
+from tradingagents.research.native_versions import COURSE_AUTHOR_REPLY_REPAIR
 
 
 def test_coalesced_passages_keep_exact_boundaries_and_do_not_merge_sources():
@@ -84,9 +88,58 @@ def test_invalid_response_preserves_safe_reason_without_rejected_prose(tmp_path)
     assert 'PRIVATE_REPLY' not in str(journal.state)
 
 
-def test_saved_v9_identity_requires_current_context_policy(tmp_path):
-    import pytest
+@pytest.mark.parametrize(('defect', 'expected_repairs', 'expected_stage'), [
+    ('number', 1, 'completed'), ('duplicate', 1, 'completed'), ('missing', 1, 'completed'),
+    ('invalid_again', 1, 'failed'), ('uncertain', 0, 'failed'), ('unknown_transport', 0, 'failed'),
+])
+def test_course_reply_repair_is_bounded_and_keeps_accepted_replies(tmp_path, defect, expected_repairs, expected_stage):
+    _, journal, _ = setup(tmp_path)
+    identity = journal.state['identity']
+    identity['course_archived_evidence_only'] = True
+    identity['config'].update(course_author_reply_repair=COURSE_AUTHOR_REPLY_REPAIR,
+                              insight_review_policy='targeted-v1')
+    phases = []
 
+    def reply(target, **overrides):
+        return {'target': target, 'action': 'maintain', 'reasoning': '保留原先判断。',
+                'evidence_refs': ['E1'], 'replacement': None, **overrides}
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'operating_quality':
+            return {'insights': [proposal(claim='客户依赖风险。'), proposal(claim='客户集中风险。')]}
+        if stage == 'challenge':
+            return {'reviews': [{'target': target, 'concern': '仍需核验。',
+                                 'reasoning': '存在替代解释。', 'evidence_refs': []} for target in ('I1', 'I2')]}
+        if stage != 'response_operating_quality':
+            return response(stage, context, phase=phase)
+        phases.append(phase)
+        if phase == 'main':
+            invalid = {
+                'number': [reply('I2', reasoning='PRIVATE_REJECTED 987亿元')],
+                'duplicate': [reply('I2'), reply('I2')], 'missing': [],
+                'invalid_again': [reply('I2', evidence_refs=['E99999'])],
+                'uncertain': [reply('I2', action='uncertain')],
+            }
+            if defect == 'unknown_transport':
+                raise InsightUnavailable('response_unknown')
+            return {'responses': [reply('I1'), *invalid[defect]]}
+        assert context['assigned'] == [item['ref'] for item in context['insights']] == ['I2']
+        assert [review['target_ref'] for review in context['reviews']] == ['I2']
+        assert all(issue['target'] == 'I2' for issue in context['issues'])
+        assert 'PRIVATE_REJECTED' not in str(context)
+        repaired = reply('I2', evidence_refs=['E99999']) if defect == 'invalid_again' else reply('I2')
+        return {'responses': [reply('I1', action='withdraw'), repaired]}
+
+    report = run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ', analysis_date=date(2026, 10, 28),
+        catalogs={'operating_quality': catalog()}, caller=respond, journal=journal, ensure_active=lambda: None)
+    assert phases == ['main'] + ['repair'] * expected_repairs
+    assert report.stages['response_operating_quality'] == expected_stage
+    assert not any(reply.action == 'withdraw' for reply in report.responses)
+    assert 'PRIVATE_REJECTED' not in str(journal.state)
+    assert ('response_operating_quality_unresolved' in report.gaps) == (expected_stage == 'failed')
+
+
+def test_saved_v9_identity_requires_current_context_policy(tmp_path):
     from tradingagents.execution.models import AnalysisRequest
     from tradingagents.execution.native_runner import native_identity, validate_native_resume
     from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict

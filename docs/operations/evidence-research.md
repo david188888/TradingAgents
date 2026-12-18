@@ -71,6 +71,13 @@ and every card received a conflict check. New runs cap each request at 128 quest
 checks. When the catalog exceeds that cap, the verifier prioritizes cited and related cards and sends
 the Insight to Challenge. A support score of 0.15 or below or a flagged conflict marks high risk.
 These thresholds control routing and remain uncalibrated.
+
+Studies can instead freeze a qualification gate into run identity: a profile in `tradingagents/research/jev_gate.py`
+pinned by `jev_study_profile_sha256`, or the fixed [course study](../../experiments/course_study/README.md) profile.
+Under a gate, only the qualified profile for the returned model snapshot can authorize bypass, with its own
+`support_min` and `conflict_max`; unqualified responses are kept for offline evaluation and their targets
+receive ordinary Challenge. No product profile is qualified in this checkout. See the
+[offline acceptance procedure](../../experiments/course_study/eval/README.md#jev-model-qualification).
 Challenge uses the Insight's cited evidence, any flagged conflict, and up to four lexically related saved
 evidence cards. Challenge and replies can cite only the evidence and numeric anchors supplied for
 their target. Existing checkpoints retain their saved policy.
@@ -101,10 +108,15 @@ valid efforts; runs freeze the resolved policy for resume and the audit configur
 no explicit cache marker. For the Bailian Flash snapshot, low-complexity repair
 and report explanation default to non-thinking unless explicitly routed. Kimi
 Challenge retains its configured thinking. Default output caps range from 4,096
-(repair/explanation) to 12,288 (Challenge) for the supported Bailian routes;
-explicit stage `max_tokens` overrides that stage's default. Effort overrides
-remain provider-specific; undocumented effort levels are not assumed to work.
-A cap controls generation length, not latency or JSON completeness. The
+(repair/explanation) to 24,576 (operating quality) for the supported Bailian
+routes; explicit stage `max_tokens` overrides that stage's default. On these
+thinking routes the cap also covers the reasoning chain, which 百炼 bills as
+output from the same limit, so a ceiling sized for the visible JSON alone
+truncates a real evidence set. Effort overrides remain provider-specific;
+undocumented effort levels are not assumed to work. A cap controls generation
+length, not latency or JSON completeness; a length-limited reply is recorded as
+`output_limit` with its billed tokens and the stage is not resent, because the
+same request would truncate again. The
 [opt-in v4 experiment](../contracts/research-record.md) does not change this
 default.
 

@@ -89,6 +89,7 @@ uv run tradingagents analyze --resume RUN_ID
 | 创建、阅读、模型配置与恢复 | [Web 操作](docs/operations/evidence-research.md) |
 | 开发环境、修改路由与验证 | [开发指南](CONTRIBUTING.md)；编码 Agent 另读 [AGENTS.md](AGENTS.md) |
 | 按需技术参考与历史追溯 | [文档索引](docs/README.md) |
+| 课程研究实验（A/B/C 审查策略对照，独立于产品流程） | [实验说明](experiments/course_study/README.md) |
 
 编码 Agent 从 [AGENTS.md](AGENTS.md) 开始；当前行为以代码、契约和当前状态文档为准，历史计划不是实现证据。
 

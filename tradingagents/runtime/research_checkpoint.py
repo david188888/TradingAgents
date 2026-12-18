@@ -27,7 +27,7 @@ from tradingagents.runtime.store import SHA256_PATTERN
 CHECKPOINT_KIND = "research-checkpoint"
 CHECKPOINT_BLOB_KIND = "checkpoint-blob"
 BLOB_MIN_BYTES = 4096
-BLOB_FIELDS = frozenset({"native_seed", "insight.review_catalog", "insight.report", "native_publication_candidate"})
+BLOB_FIELDS = frozenset({"native_seed", "insight.initial_frozen", "insight.review_catalog", "insight.report", "native_publication_candidate"})
 BLOB_MAPS = frozenset({"results", "insight.catalogs", "insight.catalog_history"})
 CheckpointRefs = dict[str, str | dict[str, str]]
 

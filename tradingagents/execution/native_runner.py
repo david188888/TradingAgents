@@ -48,6 +48,7 @@ from tradingagents.observability.roles import (
 from tradingagents.research.native_policy import ROLE_ORDER
 from tradingagents.research.native_versions import (
     COMPANY_RESEARCH_POLICY,
+    COURSE_AUTHOR_REPLY_REPAIR,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
     INSIGHT_CONTEXT_POLICY,
     INSIGHT_EXPERIMENT_FORMATS,
@@ -70,9 +71,12 @@ WORKFLOW_VERSION = INSIGHT_WORKFLOW_VERSION
 NEW_STUDY_TIMEOUT_SECONDS = 900
 
 
-def native_identity(request):
+def native_identity(request, *, resumed_gate=None, course_jev_study=False):
     """Freeze the current source, model, transport and Insight policies."""
+    from tradingagents.experiments.course_profile import course_study_gate
+    from tradingagents.graph.insight_research import MAX_DECISION_CONFLICT_QUESTIONS
     from tradingagents.llm_clients.structured_output import STRUCTURED_OUTPUT_POLICY
+    from tradingagents.research.jev_gate import freeze_gate
     from tradingagents.research.native_versions import FINANCIAL_DETAIL_POLICY
 
     subscription = "chatgpt" in stage_model_providers(request.effective_config)
@@ -81,6 +85,25 @@ def native_identity(request):
     experiment = request.effective_config.get("insight_experiment")
     if experiment is not None and experiment not in INSIGHT_EXPERIMENT_FORMATS:
         raise SemanticConfigError("insight_experiment must be compact or columnar")
+    context = EXPERIMENTAL_INSIGHT_CONTEXT_POLICY if experiment else INSIGHT_CONTEXT_POLICY
+    config = request.effective_config
+    archived_only = config.get('course_archived_evidence_only', False)
+    if type(archived_only) is not bool or (archived_only and config.get('evidence_search_enabled') is not False):
+        raise SemanticConfigError('closed course evidence requires search explicitly disabled')
+    if 'course_author_reply_repair' in config and (
+        not archived_only or config['course_author_reply_repair'] != COURSE_AUTHOR_REPLY_REPAIR
+    ):
+        raise SemanticConfigError('author reply repair requires the versioned closed course policy')
+    # Product runs keep the threshold bypass rule; only a study freezes a qualification gate.
+    if course_jev_study:
+        gate = course_study_gate(context, config)
+    elif resumed_gate is not None:
+        gate = resumed_gate
+    elif config.get('jev_study_profile_sha256') is not None:
+        gate = freeze_gate(context, config.get('jev_candidate_limit', MAX_DECISION_CONFLICT_QUESTIONS),
+                           config['jev_study_profile_sha256'])
+    else:
+        gate = None
     return {
         **request.profile_identity(),
         "workflow_version": WORKFLOW_VERSION,
@@ -100,12 +123,17 @@ def native_identity(request):
         "report_delivery_policy": REPORT_DELIVERY_POLICY,
         "insight_policy": INSIGHT_POLICY,
         "insight_budget_policy": {"structured_repair": 8, "basic_model_attempts": 20, "model_attempts": 29},
-        "insight_context_policy": EXPERIMENTAL_INSIGHT_CONTEXT_POLICY if experiment else INSIGHT_CONTEXT_POLICY,
+        "insight_context_policy": context,
+        **({"challenge_enabled": False} if request.effective_config.get("challenge_enabled") is False else {}),
         "jev_verification_enabled": request.effective_config.get("jev_verification_enabled", False),
+        **({"jev_gate": gate} if gate is not None else {}),
         "jev_model": request.effective_config.get("jev_model", "typesafe/jev-1.14"),
         "jev_threshold_clear": request.effective_config.get("jev_threshold_clear", 0.85),
         "jev_threshold_risk": request.effective_config.get("jev_threshold_risk", 0.15),
-        "capability_supplement_policy": capability_supplement_policy(),
+        "jev_candidate_limit": request.effective_config.get(
+            "jev_candidate_limit", MAX_DECISION_CONFLICT_QUESTIONS),
+        "capability_supplement_policy": None if archived_only else capability_supplement_policy(),
+        **({'course_archived_evidence_only': True} if archived_only else {}),
     }
 
 
@@ -137,15 +165,27 @@ class NativeResumeGuard:
     require_existing: bool = True
 
 
-def validate_native_resume(store, run_id, request):
+def validate_native_resume(store, run_id, request, *, course_jev_study=False):
+    from tradingagents.experiments.course_profile import COURSE_STUDY_VERSION
+
     state = load_checkpoint(store, run_id)
     if state is None or state["identity"].get("workflow_version") != WORKFLOW_VERSION:
         raise ResearchCheckpointConflict("unsupported or missing research checkpoint")
-    identity = native_identity(request)
+    saved_gate = state['identity'].get('jev_gate')
+    if course_jev_study:
+        if (not saved_gate or saved_gate.get('version') != COURSE_STUDY_VERSION
+                or state.get('experiment_lineage', {}).get('condition') != 'C'):
+            raise ResearchCheckpointConflict('course Jev resume requires a course C fork')
+    elif saved_gate is not None and saved_gate.get('version') != 'qualified-v1':
+        raise ResearchCheckpointConflict('unsupported Jev gate version')
+    identity = native_identity(request, resumed_gate=saved_gate, course_jev_study=course_jev_study)
     saved_policy = state["identity"].get("insight_context_policy")
     if (identity["insight_context_policy"] == INSIGHT_CONTEXT_POLICY
             and saved_policy in {LEGACY_INSIGHT_CONTEXT_POLICY, SLIM_INSIGHT_CONTEXT_POLICY}):
         identity["insight_context_policy"] = saved_policy
+    # Old runs keep their original decision contract; new runs resume the registry frozen at creation.
+    if 'jev_gate' not in state['identity']:
+        identity.pop('jev_gate', None)
     if state["identity"] != identity:
         raise ResearchCheckpointConflict("research checkpoint incompatible")
     if "native_seed" in state:
@@ -182,6 +222,7 @@ class NativeRunner:
         self, observer, *, sources_factory=None, caller_factory=None, chatgpt_auth=None, search_session_factory=requests.Session
     ):
         self.chatgpt_auth = chatgpt_auth
+        self._explicit_caller = caller_factory is not None
         self.search_session_factory = search_session_factory
         self.observer, self.sources_factory, self.caller_factory = (
             observer,
@@ -237,12 +278,27 @@ class NativeRunner:
         cancellation_token=None,
         checkpoint_guard=None,
         publication_authorizer=None,
+        frozen_fork=None,
+        course_jev_study=False,
         _resources,
         **_kwargs,
     ):
         if request.research_profile != "evidence_v1" or request.evidence_policy is None:
             raise ValueError("unsupported native request")
         request = replace(request, effective_config=deepcopy(dict(request.effective_config)))
+        if request.effective_config.get('course_archived_evidence_only') and (
+            not self._explicit_caller or (frozen_fork is None and (
+                self.sources_factory is None or request.effective_config.get('stop_after_initial_insights') is not True
+            ))
+        ):
+            raise SemanticConfigError('closed course evidence requires an explicit caller and archive freeze or fork')
+        if course_jev_study:
+            from tradingagents.experiments.fork import FrozenFork
+
+            if (not isinstance(frozen_fork, FrozenFork) or frozen_fork.condition != 'C'
+                    or request.effective_config.get('stop_after_initial_insights') is not False
+                    or not self._explicit_caller):
+                raise SemanticConfigError('course Jev study requires a frozen C fork and an explicit caller')
         try:
             stage_model_overrides(request.effective_config)
             timeout = float(request.effective_config.get("evidence_timeout_seconds", 300))
@@ -263,18 +319,44 @@ class NativeRunner:
 
         run_id = self.observer.run_id
         resume = isinstance(checkpoint_guard, NativeResumeGuard)
-        identity = (validate_native_resume(self.observer.store, run_id, request)
-                    if resume else native_identity(request))
+        identity = (validate_native_resume(self.observer.store, run_id, request, course_jev_study=course_jev_study)
+                    if resume else native_identity(request, course_jev_study=course_jev_study))
         journal = ResearchJournal(self.observer, identity, require_existing=resume)
+        stop_after_initial = request.effective_config.get("stop_after_initial_insights", False)
+        if stop_after_initial and frozen_fork is not None:
+            raise SemanticConfigError("freeze and fork are mutually exclusive")
+
+        def stage(role, status):
+            self._stage(journal, role, status)
+
+        def model_caller():
+            return self.caller_factory(effective_config=request.effective_config, run_id=run_id,
+                ledger=journal.ledger, cancelled=lambda: token.is_cancelled, deadline=lambda: deadline)
+
+        if frozen_fork is not None:
+            from tradingagents.graph.insight_research import run_insight_downstream
+
+            initial = frozen_fork.prepare(journal, request)
+            record = run_insight_downstream(initial, run_id=run_id, caller=model_caller(), journal=journal,
+                                            ensure_active=active, on_stage=stage)
+            active()
+            return self._publish(record, journal, publication_authorizer)
+        if "experiment_lineage" in journal.state:
+            raise ResearchCheckpointConflict("experiment fork requires its original frozen input")
+        if stop_after_initial and "insight.initial_frozen" in journal.state:
+            from tradingagents.agents.schemas._insight import FrozenInitialInsights
+
+            return FrozenInitialInsights.model_validate(journal.state["insight.initial_frozen"])
         coordinator = None
         from tradingagents.execution.search_budget import SearchBudget
         from tradingagents.execution.search_coordinator import SearchCoordinator
-        search_session = self.search_session_factory()
-        if callable(getattr(search_session, 'close', None)):
-            _resources.callback(search_session.close)
-        search_budget = SearchBudget(journal.ledger, ensure_active=active,
-            run_remaining=lambda: deadline-time.monotonic())
-        coordinator = SearchCoordinator(search_session, search_budget, journal)
+        if not identity.get('course_archived_evidence_only'):
+            search_session = self.search_session_factory()
+            if callable(getattr(search_session, 'close', None)):
+                _resources.callback(search_session.close)
+            search_budget = SearchBudget(journal.ledger, ensure_active=active,
+                run_remaining=lambda: deadline-time.monotonic())
+            coordinator = SearchCoordinator(search_session, search_budget, journal)
         seed = load_native_seed(journal.ledger)
         if seed is None:
             active()
@@ -361,9 +443,6 @@ class NativeRunner:
         from tradingagents.graph.insight_research import run_insight_research
         from tradingagents.research.insights import build_insight_catalog
         from tradingagents.research.native_policy import fact_views
-        factory = self.caller_factory
-        delegate = factory(effective_config=request.effective_config, run_id=run_id, ledger=journal.ledger,
-            cancelled=lambda: token.is_cancelled, deadline=lambda: deadline)
         catalogs = {role: build_insight_catalog(seed, facts=facts)
             for role, facts in fact_views(seed, valuation=True).items()}
         search_record = seed
@@ -391,17 +470,22 @@ class NativeRunner:
             role=role, available_requirements=capability_requirements_frozen)) for role in ROLE_ORDER}
 
         record = run_insight_research(run_id=run_id, ticker=request.ticker, analysis_date=seed.analysis_date,
-            catalogs=catalogs, caller=delegate, journal=journal, ensure_active=active, focus_question=request.research_question,
+            catalogs=catalogs, caller=model_caller(), journal=journal, ensure_active=active, focus_question=request.research_question,
             company_basics=seed.company_basics, foundation_catalog=build_insight_catalog(seed, facts=tuple(
                 f for f in seed.claims if seed.company_basics and f.claim_id in {v.claim_id for v in (
                     *seed.company_basics.introduction, *seed.company_basics.fundamentals, *seed.company_basics.quantitative)})),
-            on_stage=lambda role, status: self._stage(journal, role, status),
+            on_stage=stage, stop_after_initial_insights=stop_after_initial,
             supplement=supplement_insights if coordinator is not None and journal.state['identity'].get('search_research_policy', {}).get('enabled') is not False else None,
             capability=capability_insights if capability_policy is not None else None,
             capability_catalog=capability_cards if capability_policy is not None else None,
             source_gaps=tuple(item for item in seed.limitations if item.startswith('global_gap:') or item.startswith('global_coverage:') and not item.endswith(':available'))
                 + tuple('search_gap:' + g.gap_id for g in seed.search_gaps))
         active()
+        if stop_after_initial:
+            return record
+        return self._publish(record, journal, publication_authorizer)
+
+    def _publish(self, record, journal, publication_authorizer):
         if publication_authorizer is None:
             raise ValueError('native publication requires a lifecycle authorizer')
         entered = False

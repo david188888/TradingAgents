@@ -89,7 +89,7 @@ def test_supplement_replay_binds_saved_batch_to_exact_round_catalog(tmp_path):
         run(journal, base, lambda *_args, **_kwargs: pytest.fail('must not dispatch'), supplement=supplement)
 
 
-@pytest.mark.parametrize('count', [9, 39])
+@pytest.mark.parametrize('count', [9, 39, 200])
 def test_jev_missing_or_truncated_checks_send_full_scope_to_challenge(tmp_path, count):
     journal = experiment(tmp_path)
     journal.put('identity', {**journal.state['identity'], 'jev_verification_enabled': True,
@@ -102,13 +102,14 @@ def test_jev_missing_or_truncated_checks_send_full_scope_to_challenge(tmp_path, 
     class Caller:
         def call_jev_verification(self, _target, state, questions):
             refs = {r.removeprefix('conflict_') for r in questions if r.startswith('conflict_')}
-            assert len(refs) == min(30, count)
+            assert len(refs) == min(126, count)
             assert 'E1' in refs
             assert refs == {row['ref'] for row in state['global_evidence']}
             return {key: (0 if key.startswith('conflict_') else 0.99) for key in questions if key != 'conflict_E1'}, {}
 
         def __call__(self, stage, context, *, phase='main'):
             if stage == 'challenge':
+                # An unanswered check leaves the gate incomplete even without an omitted card.
                 assert context['insights'][0]['partial_conflict_coverage']
                 assert len(context['evidence']) == count
             return response(stage, context, phase=phase)

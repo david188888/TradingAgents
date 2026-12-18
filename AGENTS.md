@@ -39,6 +39,9 @@ and saved V9 run consumers. Keep the regression tests for those contracts.
 - `tests/`, frontend test files, and `frontend/e2e/`: tracked contributor tests
   available in fresh clones. They run locally and are not required to use the
   installed Web product.
+- `experiments/course_study/`: the course A/B/C review-policy study (runners and offline
+  evaluation; tests in `tests/course_study/`). Product code must not import it; its fixed Jev
+  profile and frozen-input fork live in `tradingagents/experiments/`. Paid batch runs need explicit authorization.
 - `docs/`: focused operational references, plans, and reviews. Plans and reviews are not
   current-state architecture sources.
 

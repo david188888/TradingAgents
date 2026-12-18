@@ -142,4 +142,23 @@ def native_effective_config(config, workflow_version):
     enabled = value.setdefault("evidence_search_enabled", True)
     if type(enabled) is not bool:
         raise SemanticConfigError("evidence_search_enabled must be boolean")
+    if type(value.get('stop_after_initial_insights', False)) is not bool:
+        raise SemanticConfigError('stop_after_initial_insights must be boolean')
+    jev_enabled = value.get('jev_verification_enabled', False)
+    if type(jev_enabled) is not bool:
+        raise SemanticConfigError('jev_verification_enabled must be boolean')
+    model = value.get('jev_model')
+    if model is not None and (not isinstance(model, str) or not model.strip()):
+        raise SemanticConfigError('jev_model must be a nonempty model ID')
+    limit = value.get('jev_candidate_limit', 126)
+    if type(limit) is not int or not 0 < limit <= 126:
+        raise SemanticConfigError('jev_candidate_limit must be an integer within 1..126')
+    challenge_enabled = value.pop('challenge_enabled', True)
+    if type(challenge_enabled) is not bool:
+        raise SemanticConfigError('challenge_enabled must be boolean')
+    if not challenge_enabled:
+        if value.get('jev_verification_enabled', False):
+            raise SemanticConfigError('jev_verification_enabled requires challenge_enabled=True')
+        # Omitted and explicit default True keep the identity of pre-ablation runs.
+        value['challenge_enabled'] = False
     return prepare_effective_config(value)

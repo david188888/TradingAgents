@@ -89,6 +89,7 @@ The terminal uses the same V9 runner as Web, with a separately owned store at `~
 | Creation, reading, model configuration and recovery | [Web operations](docs/operations/evidence-research.md) |
 | Development setup, change routing and validation | [Contributing](CONTRIBUTING.md); Coding Agents also read [AGENTS.md](AGENTS.md) |
 | Optional technical references and historical context | [Documentation index](docs/README.md) |
+| Course research study (A/B/C review-policy comparison, separate from the product workflow) | [Study guide](experiments/course_study/README.md) |
 
 Coding Agents should start with [AGENTS.md](AGENTS.md). Code, contracts and current-state docs define supported behavior; historical plans are not implementation evidence.
 

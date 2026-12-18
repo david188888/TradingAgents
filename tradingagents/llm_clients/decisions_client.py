@@ -147,7 +147,7 @@ def verify_insight_risk(
             if value is not None and (type(value) is not int or value < 0):
                 raise JevVerificationError("Invalid Decisions usage")
         meta = {}
-        for field, default in (("id", ""), ("model", model), ("provider", "")):
+        for field, default in (("id", ""), ("model", ""), ("provider", "")):
             value = data.get(field)
             if value is not None and not isinstance(value, str):
                 raise JevVerificationError("Invalid Decisions metadata")

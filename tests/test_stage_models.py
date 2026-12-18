@@ -101,3 +101,16 @@ def test_cost_policy_routes_auxiliary_stages_and_caps_bailian_output():
     repair, model = resolve_stage_model(config, 'challenge', phase='repair', economical=True)
     assert model == flash
     assert provider_llm_kwargs(repair) == {'enable_thinking': False, 'max_tokens': 1500}
+
+
+def test_bailian_thinking_ceiling_leaves_room_for_the_reasoning_chain():
+    flash = 'deepseek-v4.1-flash-1017'
+    config = {**BASE, 'llm_provider': 'bailian', 'quick_think_llm': flash, 'deep_think_llm': flash}
+    operating, _ = resolve_stage_model(config, 'operating_quality', economical=True)
+    # 百炼 bills the thinking chain as output and shares one limit with the answer.
+    assert provider_llm_kwargs(operating)['max_tokens'] == 24_576
+    assert 'enable_thinking' not in provider_llm_kwargs(operating)
+    assert resolve_stage_model(config, 'synthesis', economical=True)[0]['llm_max_tokens'] == 12_288
+    # An explicit global ceiling still wins, so a smaller budget stays a deliberate choice.
+    assert resolve_stage_model({**config, 'llm_max_tokens': 8_192}, 'operating_quality',
+                               economical=True)[0]['llm_max_tokens'] == 8_192

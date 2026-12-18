@@ -38,9 +38,10 @@ exclude that role's unconfirmed conclusions from synthesis, not its evidence.
 Saved delta results bind to the exact round catalog. Full supported calendar
 dates may be rewritten before compilation; quantity and citation checks are unchanged.
 Jev candidate truncation or a missing check never yields auto-clear; Challenge
-receives the full evidence scope for those targets. This can increase Challenge
-input compared with targeted review; cost and claim quality must be measured
-before changing the default.
+receives the full evidence scope for those targets. Product runs route by the
+thresholds in run identity. Only a study freezes `jev_gate`, whose qualified
+profile then decides routing; each verification records coverage, scores,
+returned model and routing reason, and `jev_uncertain` is not a bypass. See [runtime routing and candidate limits](../operations/evidence-research.md#decision-verification-and-challenge).
 
 ## Publication and projections
 

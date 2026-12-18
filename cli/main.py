@@ -35,6 +35,12 @@ _ROLE_LABELS = {
 _STATUS_LABELS = {"running": "进行中", "completed": "已保存", "failed": "未完成", "skipped": "跳过"}
 
 
+class AblationCondition(str, Enum):
+    A = "A"
+    B = "B"
+    C = "C"
+
+
 def _progress(event):
     if event.type == "role.status_changed":
         role = (event.actor_id or "").removeprefix("native.")
@@ -76,7 +82,7 @@ def _plan_summary(request):
 def run_analysis(
     *, ticker=None, config=None, analysis_date=None, provider=None, quick_model=None, deep_model=None,
     language=None, focus=None, resume=None, run_dir=None, output=None, show=False,
-    stream=None, plan=False, citation_style=CitationStyle.raw,
+    stream=None, plan=False, citation_style=CitationStyle.raw, ablation_condition=None,
 ):
     from cli.research import DEFAULT_RUN_ROOT, run_research
     from tradingagents.llm_clients.api_key_env import missing_provider_env
@@ -102,7 +108,8 @@ def run_analysis(
                     raise ValueError("请提供 --ticker，或在配置中设置 run.ticker。")
                 ticker = typer.prompt("A 股股票代码（如 002130）")
             request = build_request(local, ticker=ticker, analysis_date=analysis_date, provider=provider,
-                                    quick_model=quick_model, deep_model=deep_model, language=language, focus=focus)
+                                    quick_model=quick_model, deep_model=deep_model, language=language, focus=focus,
+                                    ablation_condition=ablation_condition)
             if plan:
                 summary = _plan_summary(request)
                 if stream:
@@ -115,7 +122,7 @@ def run_analysis(
                     continue
                 for name in missing_provider_env(selected_provider, os.environ):
                     raise ValueError(f"请在 .env 或本地 JSON api_keys 中设置 {name}。")
-        elif any(v is not None for v in (ticker, analysis_date, provider, quick_model, deep_model, language, focus)):
+        elif any(v is not None for v in (ticker, analysis_date, provider, quick_model, deep_model, language, focus, ablation_condition)):
             raise ValueError("恢复使用已保存的研究配置，不能同时改动代码、日期或模型选项。")
     except (ValueError, OSError) as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -218,6 +225,7 @@ def analyze(
     resume: str | None = typer.Option(None, "--resume", help="继续保存的 V9 运行编号。"),
     run_dir: Path | None = typer.Option(None, "--run-dir", help="CLI 运行记录目录。"),
     output: Path | None = typer.Option(None, "--output", "-o", help="额外导出 Markdown 的文件路径。"),
+    ablation_condition: AblationCondition | None = typer.Option(None, "--ablation-condition", help="V9 实验条件 A、B 或 C。"),
     show: bool = typer.Option(False, "--show/--no-show", help="在终端展示完整报告。"),
     json_output: bool = typer.Option(False, "--json", help="无交互；逐行输出 JSON 事件与最终结果。"),
     plan: bool = typer.Option(False, "--plan", help="仅预检并显示新研究的配置，不执行研究。"),
@@ -227,7 +235,8 @@ def analyze(
     options = {"ticker": ticker, "config": config or (ctx.obj or {}).get("config"), "analysis_date": analysis_date,
                "provider": provider, "quick_model": quick_model, "deep_model": deep_model, "language": language,
                "focus": focus, "resume": resume, "run_dir": run_dir, "output": output, "show": show,
-               "plan": plan, "citation_style": citation_style}
+               "plan": plan, "citation_style": citation_style,
+               "ablation_condition": ablation_condition}
     if not json_output:
         run_analysis(**options)
         return

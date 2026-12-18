@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from tradingagents.agents.schemas._insight import (
     CapabilityRequest,
     EvidenceCard,
+    FrozenInitialInsights,
     InsightBatch,
     InsightCatalog,
     InsightRepairItem,
@@ -21,6 +22,7 @@ from tradingagents.agents.schemas._insight import (
 )
 from tradingagents.agents.schemas._verification_plan import canonical_sha256
 from tradingagents.execution.insight_model import DecisionVerificationFailed, InsightUnavailable
+from tradingagents.experiments.course_profile import COURSE_STUDY_VERSION
 from tradingagents.llm_clients.decisions_client import TARGETED_REVIEW_POLICY
 from tradingagents.research.evidence_retrieval import related_fact_refs, retrieve_evidence
 from tradingagents.research.insight_report import parse_insight_report, validate_saved_synthesis
@@ -32,6 +34,7 @@ from tradingagents.research.insights import (
 )
 from tradingagents.research.jev_candidates import select_jev_candidates
 from tradingagents.research.native_versions import (
+    COURSE_AUTHOR_REPLY_REPAIR,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
     LEGACY_INSIGHT_CONTEXT_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICIES,
@@ -103,7 +106,7 @@ def merge_catalogs(catalogs):
 
 def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, journal,
                          ensure_active, on_stage=lambda stage, status: None, source_gaps=(), supplement=None, focus_question=None, company_basics=None, foundation_catalog=None,
-                         capability=None, capability_catalog=None):
+                         capability=None, capability_catalog=None, stop_after_initial_insights=False):
     capability_catalog = capability_catalog or {}
     identity = {'run_id': run_id, 'ticker': ticker, 'date': analysis_date.isoformat(),
                 'catalogs': {r: c.model_dump(mode='json') for r, c in catalogs.items()}, 'gaps': list(source_gaps), 'focus_question': focus_question,
@@ -123,8 +126,6 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
     experiment = policy == EXPERIMENTAL_INSIGHT_CONTEXT_POLICY
     slim = policy in SLIM_INSIGHT_CONTEXT_POLICIES
     compact = slim or policy == LEGACY_INSIGHT_CONTEXT_POLICY
-    review_config = journal.state['identity'].get('config', {})
-    targeted_review = review_config.get('insight_review_policy') == TARGETED_REVIEW_POLICY
     gaps, stages, insights = list(source_gaps), {}, []
     catalog_history = {canonical_sha256(c.model_dump(mode='json')): c for c in catalogs.values()}
     if foundation_catalog is not None:
@@ -220,8 +221,15 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                             'issues': [rejected.code], 'fields': list(rejected.fields)})
                 journal.put(key + '.main', {'batch': main.model_dump(mode='json'), 'repair_items': repair_items})
             batch = main
-            unknown = journal.state.get(f'insight.failure.{role}.main') == 'response_unknown'
-            if not unknown and repair_items:
+            failure = journal.state.get(f'insight.failure.{role}.main')
+            unknown = failure == 'response_unknown'
+            # A truncated reply already spent its ceiling on unfinished output. Resending the
+            # same prompt would truncate again, and a shorter repair would silently swap the
+            # generation mode, so surface the ceiling instead of paying twice.
+            truncated = failure == 'response_output_limit'
+            if truncated:
+                gaps.append(role + '_output_limit')
+            if not unknown and not truncated and repair_items:
                 failed = {task['target'] for task in repair_items}
                 repair_context = context
                 if slim and all(task['issues'] == ['insight_schema_invalid'] and task['fields'] == ['<undeclared>']
@@ -258,7 +266,7 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                 items = {item.index: item for item in main.items} | valid
                 batch = InsightBatch(items=tuple(items[index] for index in sorted(items)),
                     rejected=tuple(item for item in main.rejected if item.index not in valid))
-            elif not unknown and not main.items and not main.rejected:
+            elif not unknown and not truncated and not main.items and not main.rejected:
                 # No usable response to repair. Keep the existing bounded retry.
                 raw = ask(role, context, 'repair')
                 with contextlib.suppress(ValueError):
@@ -443,6 +451,62 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
     merged_id = canonical_sha256(merged.model_dump(mode='json'))
     catalog_history[merged_id] = merged
     journal.put('insight.catalog_history', {key: c.model_dump(mode='json') for key, c in catalog_history.items()})
+    initial = FrozenInitialInsights(ticker=ticker, analysis_date=analysis_date, context_policy=policy,
+        catalogs=catalogs, catalog_history=catalog_history, merged=merged, insights=tuple(insights),
+        gaps=tuple(gaps), stages=stages, superseded_ids=tuple(superseded_ids), search_requests=requests,
+        focus_question=focus_question, company_basics=company_basics)
+    if stop_after_initial_insights:
+        journal.put('insight.initial_frozen', initial.model_dump(mode='json'))
+        return initial
+    return run_insight_downstream(initial, run_id=run_id, caller=caller, journal=journal,
+                                  ensure_active=ensure_active, on_stage=on_stage)
+
+
+def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, journal,
+                           ensure_active, on_stage=lambda stage, status: None):
+    """Review and synthesize an existing initial artifact; no upstream I/O entry points."""
+    identity = journal.state['identity']
+    if initial.context_policy != identity.get('insight_context_policy'):
+        raise ResearchCheckpointConflict('frozen insight context policy changed')
+    if journal.state.get('insight.report') is not None:
+        return parse_insight_report(journal.state['insight.report'])
+    ensure_active()
+    analysis_date, catalogs = initial.analysis_date, initial.catalogs
+    merged, catalog_history = initial.merged, initial.catalog_history
+    merged_id = canonical_sha256(merged.model_dump(mode='json'))
+    gaps, stages, insights = list(initial.gaps), dict(initial.stages), list(initial.insights)
+    policy = initial.context_policy
+    experiment = policy == EXPERIMENTAL_INSIGHT_CONTEXT_POLICY
+    slim = policy in SLIM_INSIGHT_CONTEXT_POLICIES
+    compact = slim or policy == LEGACY_INSIGHT_CONTEXT_POLICY
+    review_config = identity.get('config', {})
+    gate = identity.get('jev_gate')
+    course_gate = gate is not None and gate.get('version') == COURSE_STUDY_VERSION
+    targeted_review = review_config.get('insight_review_policy') == TARGETED_REVIEW_POLICY
+    challenge_enabled = identity.get('challenge_enabled', True)
+    reply_repair = (identity.get('course_archived_evidence_only') is True
+                    and review_config.get('course_author_reply_repair') == COURSE_AUTHOR_REPLY_REPAIR)
+
+    def compile_insights(payload, **kwargs):
+        kwargs.setdefault('analysis_date', analysis_date if experiment else None)
+        return _compile_insights(payload, **kwargs)
+
+    def ask(stage, context, phase='main'):
+        ensure_active()
+        on_stage(stage, 'running')
+        try:
+            return caller(stage, context, phase=phase)
+        except InsightUnavailable as exc:
+            if journal.failed:
+                raise
+            journal.put(f'insight.failure.{stage}.{phase}', str(exc))
+            return None
+
+    def finish(stage, status):
+        stages[stage] = status
+        journal.put('insight.stages', dict(stages))
+        on_stage(stage, status)
+
     targets = {f'I{i}': item for i, item in enumerate((s for s in insights if s.status == 'accepted'), 1)}
     merged_refs = {card.fact_id: card.ref for card in merged.evidence}
     def project_targets(values):
@@ -467,13 +531,16 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
     # ===== Jev Verification Stage =====
     from tradingagents.agents.schemas._insight import JevVerificationMeta
     pre_reviews = []  # verified / failed reviews produced by Jev, not by Challenge LLM
-    challenge_targets = dict(targets)  # default: all targets go to Challenge
+    challenge_targets = dict(targets) if challenge_enabled else {}
     if 'insight.jev_verifications' not in journal.state:
         jev_enabled = journal.state['identity'].get('jev_verification_enabled', False)
         threshold_clear = journal.state['identity'].get('jev_threshold_clear', 0.85)
         threshold_risk = journal.state['identity'].get('jev_threshold_risk', 0.15)
+        jev_limit = journal.state['identity'].get('jev_candidate_limit', MAX_DECISION_CONFLICT_QUESTIONS)
+        if type(jev_limit) is not int or not 0 < jev_limit <= MAX_DECISION_CONFLICT_QUESTIONS:
+            raise ValueError('jev_candidate_limit must be an integer within the Decisions question budget')
 
-        if jev_enabled and targets:
+        if challenge_enabled and jev_enabled and targets:
             on_stage('jev_verify', 'running')
             verifications = {}
             jev_diagnostics = []
@@ -501,23 +568,28 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                         }
                     }
                 }
+                total_evidence = len(merged.evidence)
                 conflict_candidates = merged.evidence
-                partial_coverage = targeted_review and len(conflict_candidates) > MAX_DECISION_CONFLICT_QUESTIONS
                 if experiment:
                     view = projected[ref]
-                    conflict_candidates, partial_coverage = select_jev_candidates(merged.evidence,
-                        cited=view['evidence_refs'], claim=view['claim'], reasoning=view['reasoning'])
-                elif partial_coverage:
+                    conflict_candidates, _ = select_jev_candidates(merged.evidence,
+                        cited=view['evidence_refs'], claim=view['claim'], reasoning=view['reasoning'],
+                        limit=jev_limit)
+                elif len(conflict_candidates) > jev_limit:
                     cited = projected[ref]['evidence_refs']
                     related = related_fact_refs(merged.evidence,
                         projected[ref]['claim'] + ' ' + projected[ref]['reasoning'],
-                        excluded=set(cited), limit=MAX_DECISION_CONFLICT_QUESTIONS)
+                        excluded=set(cited), limit=jev_limit)
                     priority = dict.fromkeys((*cited, *related, *(e.ref for e in merged.evidence)))
-                    chosen = set(list(priority)[:MAX_DECISION_CONFLICT_QUESTIONS])
+                    chosen = set(list(priority)[:jev_limit])
                     conflict_candidates = tuple(e for e in merged.evidence if e.ref in chosen)
-                if experiment and len(conflict_candidates) > MAX_DECISION_CONFLICT_QUESTIONS:
+                # A bounded scan may still clear an Insight; the omitted cards are recorded so the
+                # bypass false-negative rate stays measurable on the L1 review.
+                partial_coverage = len(conflict_candidates) < total_evidence
+                if len(conflict_candidates) > MAX_DECISION_CONFLICT_QUESTIONS:
                     verifications[item.insight_id] = {'scores': {}, 'conflicts': [], 'risk_level': 'jev_uncertain',
-                                                      'partial_conflict_coverage': True}
+                                                      'checked': len(conflict_candidates), 'total': total_evidence,
+                                                      'candidate_limit': jev_limit, 'partial_conflict_coverage': True}
                     continue
                 for e in conflict_candidates:
                     questions[f"conflict_{e.ref}"] = {
@@ -549,47 +621,66 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                         item.insight_id, insight_state, questions
                     )
 
-                    if experiment and not questions.keys() <= scores.keys():
-                        partial_coverage = True
+                    answers_complete = questions.keys() <= scores.keys()
 
-                    # Extract base scores
-                    sufficient = scores.get('evidence_sufficient', 0)
-                    sound = scores.get('reasoning_sound', 0)
+                    if gate is not None:
+                        from tradingagents.research.jev_gate import evaluate
+                        covered = {card.fact_id for card in conflict_candidates}
+                        risk_level, conflicts, route_reason = evaluate(gate, meta, scores, questions,
+                            cited_covered=bool(item.fact_ids) and set(item.fact_ids) <= covered)
+                        if gate['study_digest'] and not course_gate and route_reason == 'unqualified_snapshot':
+                            journal.put('insight.diagnostics.jev', [{'insight_id': item.insight_id,
+                                'error': 'study_snapshot_mismatch', 'actual_model': meta.get('model')}])
+                            finish('jev_verify', 'failed')
+                            raise DecisionVerificationFailed('study_snapshot_mismatch')
+                    else:  # legacy checkpoint resume only
+                        # Extract base scores
+                        sufficient = scores.get('evidence_sufficient', 0)
+                        sound = scores.get('reasoning_sound', 0)
 
-                    # Find conflicts (any evidence scored high for conflict)
-                    conflicts = tuple(
-                        k.removeprefix('conflict_')
-                        for k, v in scores.items()
-                        if k.startswith('conflict_') and (not experiment or k in questions) and v >= threshold_clear
-                    )
+                        # Find conflicts (any evidence scored high for conflict)
+                        conflicts = tuple(
+                            key.removeprefix('conflict_')
+                            for key in questions
+                            if key.startswith('conflict_') and scores.get(key, 0) >= threshold_clear
+                        )
 
-                    # Classify
-                    is_clear = (
-                        sufficient >= threshold_clear
-                        and sound >= threshold_clear
-                        and not conflicts
-                        and not partial_coverage
-                    )
-                    has_low_score = (
-                        sufficient <= threshold_risk
-                        or sound <= threshold_risk
-                    )
+                        # Product rule (no study gate): an incomplete candidate scan or answer set
+                        # never clears; coverage is still recorded on every verification.
+                        is_clear = (
+                            sufficient >= threshold_clear
+                            and sound >= threshold_clear
+                            and not conflicts
+                            and answers_complete
+                            and not partial_coverage
+                        )
+                        has_low_score = (
+                            sufficient <= threshold_risk
+                            or sound <= threshold_risk
+                        )
 
-                    if is_clear:
-                        risk_level = 'jev_clear'
-                    elif has_low_score or conflicts:
-                        risk_level = 'jev_high_risk'
-                    else:
-                        risk_level = 'jev_uncertain'
+                        if is_clear:
+                            risk_level = 'jev_clear'
+                        elif has_low_score or conflicts:
+                            risk_level = 'jev_high_risk'
+                        else:
+                            risk_level = 'jev_uncertain'
 
                     verifications[item.insight_id] = {
+                        **({'gate_reason': route_reason} if gate is not None else {}),
                         'scores': {k: v for k, v in scores.items() if not k.startswith('conflict_')},
                         'conflicts': list(conflicts),
                         'risk_level': risk_level,
-                        **({'partial_conflict_coverage': True} if partial_coverage else {}),
+                        'checked': len(conflict_candidates),
+                        'total': total_evidence,
+                        'candidate_limit': jev_limit,
+                        'partial_conflict_coverage': partial_coverage,
+                        'answers_complete': answers_complete,
                         'meta': meta
                     }
 
+                except DecisionVerificationFailed:
+                    raise
                 except InsightUnavailable as exc:
                     if review_config.get('jev_fallback_model'):
                         journal.put('insight.diagnostics.jev', [{'insight_id': item.insight_id, 'error': str(exc)}])
@@ -598,7 +689,8 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                     verifications[item.insight_id] = {
                         'scores': {},
                         'conflicts': [],
-                        'risk_level': 'jev_failed',
+                        'risk_level': 'jev_uncertain' if course_gate else 'jev_failed',
+                        **({'gate_reason': 'decision_unavailable_review_required'} if course_gate else {}),
                         'meta': {},
                         'error': str(exc)
                     }
@@ -629,7 +721,9 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                     target_id=item.insight_id,
                     status='verified',
                     concern=None,
-                    reasoning=f"决策核验通过（充分性 {v['scores'].get('evidence_sufficient', 0):.2f}，推理 {v['scores'].get('reasoning_sound', 0):.2f}，无冲突证据）",
+                    reasoning=(f"决策核验通过（充分性 {v['scores'].get('evidence_sufficient', 0):.2f}，"
+                               f"推理 {v['scores'].get('reasoning_sound', 0):.2f}，"
+                               f"检查 {v.get('checked', 0)}/{v.get('total', 0)} 张候选证据，无冲突证据）"),
                     source_ids=(),
                     note=None,
                     jev_scores=v['scores'],
@@ -652,7 +746,7 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
 
     review_scopes = {}
     review_context = {'insights': []}
-    if not targeted_review:
+    if challenge_enabled and not targeted_review:
         review_context = {**catalog_prompt(merged, compact=compact, omit_empty=slim, coalesce=slim), 'insights': project_targets(challenge_targets)}
         conflict_notes = []
         for ref, item in challenge_targets.items():
@@ -666,10 +760,15 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
         for view in projected:
             ref = view['ref']
             verification = jev_verifications.get(view['insight_id'], {})
+            if verification.get('gate_reason') == 'unqualified_snapshot' and verification.get('answers_complete'):
+                verification = {}  # shadow scores must not modify the B reviewer's input
             conflicts = verification.get('conflicts', [])
             required = set(view['evidence_refs']) | set(conflicts)
-            if experiment and verification.get('partial_conflict_coverage'):
-                # The primary reviewer must still be able to find conflicts excluded by Jev.
+            # An omitted candidate scan or an unanswered check both leave the gate incomplete,
+            # so the primary reviewer must still be able to find conflicts Jev could not.
+            incomplete = bool(verification.get('partial_conflict_coverage')) \
+                or verification.get('answers_complete') is False
+            if experiment and incomplete:
                 scoped = merged
             else:
                 related = related_fact_refs(merged.evidence, view['claim'] + ' ' + view['reasoning'], excluded=required)
@@ -678,7 +777,7 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
             view.update(allowed_evidence_refs=[e.ref for e in scoped.evidence],
                         allowed_number_refs=[n.ref for n in scoped.numbers],
                         flagged_conflicts=conflicts)
-            if verification.get('partial_conflict_coverage'):
+            if incomplete:
                 view['partial_conflict_coverage'] = True
         shared = _catalog_for_refs(merged, {e.ref for scope in review_scopes.values() for e in scope.evidence})
         query = ' '.join(view['claim'] for view in projected)
@@ -775,7 +874,7 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
         journal.put('insight.reviews', [r.model_dump(mode='json') for r in reviews])
     if any(r.status in {'unreviewed', 'failed'} for r in reviews):
         gaps.append('unreviewed_insights')
-    if targeted_review and not challenge_targets:
+    if not challenge_enabled or (targeted_review and not challenge_targets):
         finish('challenge', 'skipped')
     else:
         finish('challenge', 'completed' if reviews and all(r.status not in {'unreviewed', 'failed'} for r in reviews) else 'failed' if targets else 'skipped')
@@ -804,54 +903,76 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
             else:
                 role_reviews = [r.model_dump(mode='json') for r in reviews]
                 reply_context = review_context
+            def parse_replies(raw, eligible):
+                parsed, replacements, diagnostics = [], [], []
+                candidates = raw.get('responses', []) if isinstance(raw, dict) else []
+                used = set()
+                reply_targets = [v.get('target') for v in candidates if isinstance(v, dict) and isinstance(v.get('target'), str)] if isinstance(candidates, list) else []
+                duplicates = {target for target in reply_targets if reply_targets.count(target) > 1}
+                for index, value in enumerate(candidates if isinstance(candidates, list) else []):
+                    try:
+                        reply = ResponseProposal.model_validate(value)
+                        if reply.target not in eligible or reply.target in used or reply.target in duplicates:
+                            diagnostics.append({'index': index, 'target': reply.target if reply.target in eligible else None,
+                                'code': 'duplicate_target' if reply.target in duplicates or reply.target in used else 'target_not_assigned'})
+                            continue
+                        current = eligible[reply.target]
+                        reply_catalog = review_scopes.get(reply.target, merged)
+                        checked = note(reply.reasoning, reply.evidence_refs, catalog=reply_catalog)
+                        replacement = None
+                        if reply.action == 'revise':
+                            if reply.replacement is None:
+                                diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_missing'})
+                                continue
+                            replacement = compile_insights({'insights': [reply.replacement.model_dump(mode='json')]},
+                                catalog=reply_catalog, role=current.role, revision=current.revision + 1,
+                                indices=[current.index], normalize_refs=True)
+                            if replacement.rejected:
+                                diagnostics.append({'index': index, 'target': reply.target, 'code': replacement.rejected[0].code})
+                                continue
+                            replacement = replacement.items[0]
+                            if replacement.status != 'accepted':
+                                diagnostics.extend({'index': index, 'target': reply.target, 'code': issue} for issue in replacement.issues)
+                                continue
+                        elif reply.replacement is not None:
+                            diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_unexpected'})
+                            continue
+                        parsed.append(SavedResponse(target_id=current.insight_id, action=reply.action,
+                            reasoning=checked.rendered.reasoning, source_ids=checked.source_ids, note=checked,
+                            replacement_id=replacement.insight_id if replacement else None))
+                        if replacement:
+                            replacements.append(replacement.model_copy(update={'catalog_id': merged_id})
+                                                     if reply_catalog is not merged else replacement)
+                        used.add(reply.target)
+                    except (ValueError, ValidationError) as exc:
+                        code = str(exc) if str(exc) in {'numeric_literal_unbound', 'numeric_scope', 'reference_unknown', 'source_unavailable'} else 'response_shape_invalid'
+                        target = value.get('target') if isinstance(value, dict) else None
+                        diagnostics.append({'index': index, 'target': target if isinstance(target, str) and target in eligible else None, 'code': code})
+                        continue
+                return parsed, replacements, diagnostics, used
+
             raw = ask(stage, {**reply_context, 'assigned': list(assigned), 'reviews': role_reviews})
-            candidates = raw.get('responses', []) if isinstance(raw, dict) else []
-            role_responses, replacement_items, diagnostics = [], [], []
-            used = set()
-            reply_targets = [v.get('target') for v in candidates if isinstance(v, dict) and isinstance(v.get('target'), str)] if isinstance(candidates, list) else []
-            duplicates = {target for target in reply_targets if reply_targets.count(target) > 1}
-            for index, value in enumerate(candidates if isinstance(candidates, list) else []):
-                try:
-                    reply = ResponseProposal.model_validate(value)
-                    if reply.target not in assigned or reply.target in used or reply.target in duplicates:
-                        diagnostics.append({'index': index, 'target': reply.target if reply.target in assigned else None,
-                            'code': 'duplicate_target' if reply.target in duplicates or reply.target in used else 'target_not_assigned'})
-                        continue
-                    current = assigned[reply.target]
-                    reply_catalog = review_scopes.get(reply.target, merged)
-                    checked = note(reply.reasoning, reply.evidence_refs, catalog=reply_catalog)
-                    replacement = None
-                    if reply.action == 'revise':
-                        if reply.replacement is None:
-                            diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_missing'})
-                            continue
-                        replacement = compile_insights({'insights': [reply.replacement.model_dump(mode='json')]},
-                            catalog=reply_catalog, role=role, revision=current.revision + 1, indices=[current.index], normalize_refs=True)
-                        if replacement.rejected:
-                            diagnostics.append({'index': index, 'target': reply.target, 'code': replacement.rejected[0].code})
-                            continue
-                        replacement = replacement.items[0]
-                        if replacement.status != 'accepted':
-                            diagnostics.extend({'index': index, 'target': reply.target, 'code': issue} for issue in replacement.issues)
-                            continue
-                    elif reply.replacement is not None:
-                        diagnostics.append({'index': index, 'target': reply.target, 'code': 'replacement_unexpected'})
-                        continue
-                    role_responses.append(SavedResponse(target_id=current.insight_id, action=reply.action,
-                        reasoning=checked.rendered.reasoning, source_ids=checked.source_ids, note=checked,
-                        replacement_id=replacement.insight_id if replacement else None))
-                    if replacement:
-                        replacement_items.append(replacement.model_copy(update={'catalog_id': merged_id})
-                                                 if reply_catalog is not merged else replacement)
-                    used.add(reply.target)
-                except (ValueError, ValidationError) as exc:
-                    code = str(exc) if str(exc) in {'numeric_literal_unbound', 'numeric_scope', 'reference_unknown', 'source_unavailable'} else 'response_shape_invalid'
-                    target = value.get('target') if isinstance(value, dict) else None
-                    diagnostics.append({'index': index, 'target': target if isinstance(target, str) and target in assigned else None, 'code': code})
-                    continue
-            for target in assigned:
-                if target not in used and not any(d['target'] == target for d in diagnostics):
-                    diagnostics.append({'index': None, 'target': target, 'code': 'response_unavailable' if raw is None else 'target_missing'})
+            role_responses, replacement_items, diagnostics, used = parse_replies(raw, assigned)
+            missing = [target for target in assigned if target not in used]
+            for target in missing:
+                if not any(d['target'] == target for d in diagnostics):
+                    diagnostics.append({'index': None, 'target': target,
+                        'code': 'response_unavailable' if raw is None else 'target_missing'})
+            # Repair validation failures, not missing transport responses or explicit uncertainty.
+            if reply_repair and missing and isinstance(raw, dict):
+                unresolved = set(missing)
+                unresolved_ids = {assigned[target].insight_id for target in unresolved}
+                repaired = ask(stage, {**scoped_review_context(unresolved), 'assigned': missing,
+                    'reviews': [review for review in role_reviews if review.get('target_ref') in unresolved
+                                or review.get('target_id') in unresolved_ids],
+                    'issues': [{'target': d['target'], 'code': d['code']} for d in diagnostics
+                               if d['target'] in unresolved]}, 'repair')
+                parsed, replacements, issues, accepted = parse_replies(repaired, {target: assigned[target] for target in missing})
+                role_responses.extend(parsed)
+                replacement_items.extend(replacements)
+                diagnostics.extend({**issue, 'phase': 'repair'} for issue in issues)
+                diagnostics.extend({'index': None, 'target': target, 'code': 'repair_unresolved', 'phase': 'repair'}
+                                   for target in missing if target not in accepted)
             journal.put('insight.diagnostics.' + stage, diagnostics)
             journal.put(key, {'responses': [r.model_dump(mode='json') for r in role_responses],
                 'replacement_items': InsightBatch(items=tuple(replacement_items)).model_dump(mode='json')})
@@ -897,8 +1018,15 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                           if slim else r.model_dump(mode='json') for r in responses],
             'reviewed_targets': [{'ref': i['ref'], 'insight_id': i['insight_id']} for i in review_context['insights']], 'gaps': gaps,
             'sources': catalog_prompt(synthesis_catalog, compact=compact, include_passages=not slim, omit_empty=slim)}
+        synthesis_issues = []
         for phase in ('main', 'repair'):
-            raw = ask('synthesis', context, phase)
+            repair_context = context if phase == 'main' else {
+                **context, 'issues': synthesis_issues,
+                'instruction': ('只重写综合判断本身。引用只能使用已保存观点的编号 [I1]…'
+                                f'[I{len(targets)}]（见 insights 列表），不得引用原始证据 [E…]、'
+                                '来源 [S…] 或数量 [N…] 编号；insight_refs 必须是观点编号。')}
+            raw = ask('synthesis', repair_context, phase)
+            synthesis_issues = []
             try:
                 value = SynthesisProposal.model_validate(raw)
                 aliases = set(targets)
@@ -908,19 +1036,25 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                     'evidence_refs': list(value.insight_refs), 'reasoning': value.reasoning,
                     'limitations': value.limitations + '\n' + value.next_check}]}, catalog=final_catalog, role='synthesis', analysis_date=None).items[0]
                 if checked.status != 'accepted':
+                    synthesis_issues = sorted(set(checked.issues))
                     raise ValueError('synthesis_reference_invalid')
                 synthesis = SavedSynthesis(judgement=value.judgement, stance=value.stance,
                     reasoning=value.reasoning, limitations=value.limitations, next_check=value.next_check,
                     insight_ids=checked.fact_ids, reference_ids={key: item.insight_id for key, item in targets.items()})
                 break
             except (ValueError, ValidationError):
+                if not synthesis_issues:
+                    synthesis_issues = ['synthesis_shape_invalid']
                 if journal.state.get(f'insight.failure.synthesis.{phase}') == 'response_unknown':
                     break
+        if synthesis_issues:
+            journal.put('insight.diagnostics.synthesis', synthesis_issues)
         journal.put('insight.synthesis', synthesis.model_dump(mode='json') if synthesis else None)
     if synthesis is None:
         gaps.append('synthesis_unavailable')
     finish('synthesis', 'completed' if synthesis else 'failed')
     focus_batch = InsightBatch()
+    focus_question = initial.focus_question
     if focus_question:
         if 'insight.focus' in journal.state:
             focus_batch = InsightBatch.model_validate(journal.state['insight.focus'])
@@ -936,8 +1070,9 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
         if not ok:
             gaps.append('focus_unavailable')
     ensure_active()
-    report = InsightReport(run_id=run_id, ticker=ticker, analysis_date=analysis_date,
+    report = InsightReport(run_id=run_id, ticker=initial.ticker, analysis_date=analysis_date,
         catalogs={**catalog_history, **catalogs, 'review': merged}, insights=tuple(insights), reviews=tuple(reviews),
-        responses=tuple(responses), synthesis=synthesis, gaps=tuple(dict.fromkeys(gaps)), stages=stages, superseded_ids=tuple(superseded_ids), search_requests=requests, focus_question=focus_question, focus_insights=focus_batch.items, company_basics=company_basics)
+        responses=tuple(responses), synthesis=synthesis, gaps=tuple(dict.fromkeys(gaps)), stages=stages, superseded_ids=initial.superseded_ids, search_requests=initial.search_requests, focus_question=focus_question,
+        focus_insights=focus_batch.items, company_basics=initial.company_basics)
     journal.put('insight.report', report.model_dump(mode='json'))
     return report

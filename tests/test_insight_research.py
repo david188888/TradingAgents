@@ -38,6 +38,59 @@ def test_valid_pipeline_rates_without_legacy_valuation_anchor_and_replays(tmp_pa
     assert execute(journal, lambda *a, **k: (_ for _ in ()).throw(AssertionError('replay called model'))) == report
 
 
+def test_synthesis_repair_names_the_rejected_reference_format(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    contexts = []
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'challenge':
+            return response(stage, context, phase=phase)
+        if stage == 'synthesis':
+            contexts.append((phase, context))
+            citation = '[E1]' if phase == 'main' else '[I1]'
+            return {'judgement': f'依据{citation}作有边界的判断。', 'stance': 'neutral',
+                    'insight_refs': ['I1'], 'reasoning': f'依据 {citation}。',
+                    'limitations': '材料有限。', 'next_check': '跟踪披露。'}
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert report.synthesis is not None
+    assert [phase for phase, _ in contexts] == ['main', 'repair']
+    repair = contexts[1][1]
+    assert repair['issues'] == ['reference_unknown']
+    assert '[I1]' in repair['instruction'] and '不得引用原始证据' in repair['instruction']
+
+
+def test_unrepaired_synthesis_records_the_rejected_issues(tmp_path):
+    _, journal, _ = setup(tmp_path)
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'synthesis':
+            return {'judgement': '依据[E1]作判断。', 'stance': 'neutral', 'insight_refs': ['I1'],
+                    'reasoning': '依据 [E1]。', 'limitations': '材料有限。', 'next_check': '跟踪披露。'}
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert report.synthesis is None and 'synthesis_unavailable' in report.gaps
+    assert journal.state['insight.diagnostics.synthesis'] == ['reference_unknown']
+
+
+def test_truncated_specialist_is_not_resent_in_a_repair_round(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    seen = []
+
+    def respond(stage, context, *, phase='main'):
+        seen.append((stage, phase))
+        if stage == 'operating_quality':
+            raise InsightUnavailable('response_output_limit')
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert ('operating_quality', 'repair') not in seen
+    assert report.stages['operating_quality'] == 'failed'
+    assert 'operating_quality_output_limit' in report.gaps
+
+
 def test_only_failed_items_are_repaired_and_accepted_item_is_immutable(tmp_path):
     _, journal, _ = setup(tmp_path)
     seen = []
@@ -528,7 +581,9 @@ class JevCaller:
         self.jev_calls.append((insight_id, insight_state, questions))
         if isinstance(self.result, Exception):
             raise self.result
-        return self.result, {'id': 'gen-test', 'model': 'typesafe/jev-1.14',
+        scores = {key: 0.0 for key in questions if key.startswith('conflict_')}
+        scores.update(self.result)
+        return scores, {'id': 'gen-test', 'model': 'typesafe/jev-1.14',
             'provider': 'TypeSafe', 'usage': {'input_tokens': 100}}
 
 
@@ -548,8 +603,36 @@ def test_jev_verification_is_skipped_unless_enabled(tmp_path):
     assert ('challenge', 'main') in caller.stages
 
 
+def install_study_gate(journal):
+    """Product runs freeze no gate; a study freezes the (empty) qualification registry."""
+    from tradingagents.research.jev_gate import PROTOCOL
+    return journal.state['identity'].setdefault(
+        'jev_gate', {'version': 'qualified-v1', 'protocol': PROTOCOL, 'profiles': [], 'study_digest': None})
+
+
+def qualify_fixture(journal):
+    from dataclasses import asdict
+
+    from tradingagents.research.jev_gate import Qualification
+    gate = install_study_gate(journal)
+    gate['profiles'] = [asdict(Qualification('typesafe/jev-1.14', 'TypeSafe',
+        journal.state['identity']['insight_context_policy'], 126, gate['protocol'], 0.9, 0.7, 'fixture-only'))]
+
+
+def test_study_gate_reviews_an_unqualified_snapshot(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    install_study_gate(journal)
+    journal.state['identity']['jev_verification_enabled'] = True
+    caller = JevCaller({'evidence_sufficient': 1, 'reasoning_sound': 1})
+    report = jev_report(journal, caller)
+    assert report.stages['challenge'] == 'completed' and caller.jev_calls
+    saved, = journal.state['insight.jev_verifications'].values()
+    assert saved['gate_reason'] == 'unqualified_snapshot' and saved['risk_level'] == 'jev_uncertain'
+
+
 def test_clear_jev_scores_verify_the_insight_without_challenge(tmp_path):
     _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
     journal.state['identity']['jev_verification_enabled'] = True
     caller = JevCaller({'evidence_sufficient': 0.93, 'reasoning_sound': 0.91})
     report = jev_report(journal, caller)
@@ -612,6 +695,7 @@ def test_challenge_omits_unrelated_evidence_and_rejects_its_references(tmp_path)
 
 def test_resume_finalizes_saved_decision_stage_without_calling_again(tmp_path):
     _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
     journal.state['identity']['jev_verification_enabled'] = True
     journal.state['identity']['config']['insight_review_policy'] = 'targeted-v1'
     caller = JevCaller({'evidence_sufficient': 0.96, 'reasoning_sound': 0.96})
@@ -631,8 +715,9 @@ def test_resume_finalizes_saved_decision_stage_without_calling_again(tmp_path):
     assert resumed.jev_calls == []
 
 
-def test_large_catalog_uses_bounded_decision_request_and_does_not_skip_challenge(tmp_path):
+def test_large_catalog_uses_bounded_decision_request_and_allows_a_disclosed_bypass(tmp_path):
     _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
     journal.state['identity']['jev_verification_enabled'] = True
     journal.state['identity']['config']['insight_review_policy'] = 'targeted-v1'
     base = catalog()
@@ -645,6 +730,65 @@ def test_large_catalog_uses_bounded_decision_request_and_does_not_skip_challenge
         analysis_date=date(2026, 10, 28), catalogs={'operating_quality': expanded},
         caller=caller, journal=journal, ensure_active=lambda: None)
     _, _, questions = caller.jev_calls[0]
-    assert len(questions) <= 128
+    assert len(questions) == 128
     assert 'conflict_E1' in questions
+    # Scheme A: the bounded scan may clear an Insight, and the omission stays auditable.
+    saved = journal.state['insight.jev_verifications']
+    verification, = saved.values()
+    assert verification['risk_level'] == 'jev_clear'
+    assert verification['checked'] == 126 and verification['total'] == len(expanded.evidence)
+    assert verification['candidate_limit'] == 126 and verification['partial_conflict_coverage'] is True
+    assert report.stages['challenge'] == 'skipped'
+
+
+def test_incomplete_decision_answers_block_the_bypass(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
+    journal.state['identity']['jev_verification_enabled'] = True
+
+    class PartialAnsweringCaller(JevCaller):
+        def call_jev_verification(self, insight_id, insight_state, questions):
+            self.jev_calls.append((insight_id, insight_state, questions))
+            return {'evidence_sufficient': 0.97, 'reasoning_sound': 0.97}, {'id': 'partial', 'model': 'x'}
+
+    caller = PartialAnsweringCaller({})
+    report = run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ',
+        analysis_date=date(2026, 10, 28), catalogs={'operating_quality': catalog()},
+        caller=caller, journal=journal, ensure_active=lambda: None)
+    verification, = journal.state['insight.jev_verifications'].values()
+    assert verification['risk_level'] == 'jev_uncertain' and verification['answers_complete'] is False
     assert report.stages['challenge'] == 'completed'
+
+
+def test_decision_candidate_limit_comes_from_the_frozen_identity(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    journal.state['identity']['jev_verification_enabled'] = True
+    journal.state['identity']['jev_candidate_limit'] = 1
+    caller = JevCaller({'evidence_sufficient': 0.96, 'reasoning_sound': 0.96})
+    run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ',
+        analysis_date=date(2026, 10, 28), catalogs={'operating_quality': catalog()},
+        caller=caller, journal=journal, ensure_active=lambda: None)
+    _, _, questions = caller.jev_calls[0]
+    assert len(questions) == 3
+    assert sum(key.startswith('conflict_') for key in questions) == 1
+
+
+def test_locked_study_rejects_different_actual_snapshot(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    qualify_fixture(journal)
+    gate = journal.state['identity']['jev_gate']
+    gate['study_digest'] = 'fixture'
+    gate['profiles'][0]['snapshot'] = 'different-snapshot'
+    journal.state['identity']['jev_verification_enabled'] = True
+    caller = JevCaller({'evidence_sufficient': 1, 'reasoning_sound': 1})
+    with pytest.raises(InsightUnavailable, match='study_snapshot_mismatch'):
+        jev_report(journal, caller)
+    assert ('challenge', 'main') not in caller.stages
+
+
+def test_product_run_without_study_gate_bypasses_on_clear_scores(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    assert 'jev_gate' not in journal.state['identity']
+    journal.state['identity']['jev_verification_enabled'] = True
+    caller = JevCaller({'evidence_sufficient': .9, 'reasoning_sound': .9})
+    assert jev_report(journal, caller).reviews[0].status == 'verified'

@@ -232,3 +232,22 @@ class InsightReport(_InsightModel):
     company_basics: CompanyBasicsV1 | None = None
     focus_question: str | None = None
     focus_insights: tuple[SavedInsight, ...] = ()
+
+
+class FrozenInitialInsights(_InsightModel):
+    """The complete downstream input, with no run identity or review state."""
+
+    version: Literal['initial-insights-v1'] = 'initial-insights-v1'
+    ticker: str
+    analysis_date: date
+    context_policy: str | None
+    catalogs: dict[str, InsightCatalog]
+    catalog_history: dict[str, InsightCatalog]
+    merged: InsightCatalog
+    insights: tuple[SavedInsight, ...]
+    gaps: tuple[str, ...]
+    stages: dict[str, str]
+    superseded_ids: tuple[str, ...]
+    search_requests: dict[str, tuple[str, ...]]
+    focus_question: str | None
+    company_basics: CompanyBasicsV1 | None

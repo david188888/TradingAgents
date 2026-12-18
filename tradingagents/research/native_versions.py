@@ -11,6 +11,7 @@ FINANCIAL_DETAIL_POLICY = "financial-detail-fields-v1"
 INSIGHT_WORKFLOW_VERSION = 'evidence-production-v9'
 
 INSIGHT_POLICY = 'insight-first-v1'
+COURSE_AUTHOR_REPLY_REPAIR = 'one-per-role-v1'
 
 LEGACY_INSIGHT_CONTEXT_POLICY = 'insight-handoff-v1'
 SLIM_INSIGHT_CONTEXT_POLICY = 'insight-handoff-v2'
