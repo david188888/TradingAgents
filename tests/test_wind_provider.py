@@ -608,6 +608,10 @@ class TestInstalledSkillVersion:
 # 9. Provider functions with mock transport
 # ---------------------------------------------------------------------------
 
+def test_wind_card_hidden_without_a_risk_metrics_tool():
+    with config_scope({"wind_enabled": True}):
+        assert wind_provider_module.wind_requirement_available() is False
+
 
 class TestProviderWithMock:
     """Test provider functions end-to-end with a mock transport and fixtures."""

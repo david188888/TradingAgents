@@ -298,13 +298,12 @@ def set_transport(transport: WindTransport | None) -> None:
 
 
 def wind_requirement_available() -> bool:
-    """Whether the capability catalog may expose the Wind card on this machine."""
-    try:
-        _check_wind_enabled()
-        _resolve_cli_path()
-    except (WindNotConfiguredError, OSError):
-        return False
-    return True
+    """Whether the capability catalog may expose the Wind card on this machine.
+
+    The card serves equity risk metrics, which wind-mcp-skill 4.x no longer offers, so it stays
+    hidden until a verified replacement tool exists.
+    """
+    return False
 
 
 def _call_wind(tool_name: str, params: dict[str, Any]) -> WindEnvelope:

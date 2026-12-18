@@ -29,7 +29,7 @@ missing dedicated fields. Snippets are discovery aids. Specialists may also requ
 supplements through the model-facing [capability catalog](../../tradingagents/dataflows/capability_catalog.py):
 announcement titles, shareholder counts, IR Q&A, consensus EPS samples, dragon-tiger appearance
 records, disclosed insider changes, bounded valuation-history rows (baostock, Tushare PE/PB fallback),
-today's THS northbound aggregate and Wind risk metrics (only when the local Wind CLI is configured)
+and today's THS northbound aggregate
 reuse a-stock-data-aligned adapters; the host owns ticker injection, routing and qualification.
 Financial-detail and peer-context remain documented as prefetch-only: the minimum evidence chain
 already collects them, so no duplicate gateway card is exposed. Announcement supplements search CNINFO titles server-side
@@ -127,8 +127,8 @@ News and industry questions go through `search_requests` when web search is enab
 
 A-stock-data is a reference used for selected hand-written ports, not a runtime import dependency.
 Historical upstream reviews remain in the [archive](../archive/README.md). Wind is an optional
-integration excluded from V9 prefetch collection; an explicit `wind_enrich` capability request may use
-the local Wind CLI when `wind_enabled` and the CLI are available. See
+integration excluded from V9 prefetch collection; its `wind_enrich` risk-metrics card is hidden because
+wind-mcp-skill 4.x offers no risk-metrics tool. See
 [integration scope](../integrations/wind.md).
 
 <!-- Compatibility anchors for existing section links. -->
