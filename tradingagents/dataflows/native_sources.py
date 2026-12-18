@@ -65,7 +65,7 @@ DEFAULT_CHAINS = {
 }
 SINA_FINANCE_URL = "https://quotes.sina.cn/cn/api/openapi.php/CompanyFinanceService.getFinanceReport2022"
 SZSE_CALENDAR_URL = "https://www.szse.cn/api/report/exchange/onepersistenthour/monthList"
-TENCENT_CALENDAR_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+TENCENT_CALENDAR_URL = "https://web.ifzq.gtimg.cn/appstock/app/newfqkline/get"
 # The index walk only needs to reach `start`, at most 500 calendar days back.
 # The endpoint caps a single response, so ask for a floor above that span.
 TENCENT_CALENDAR_REQUEST_ROWS = 1000
