@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 import httpcore
 import httpx
 
-from scripts.course_bailian import ENDPOINT, URL
-from scripts.experiment_model_meter import ModelMeterStop
+from experiments.course_study.runners.course_bailian import ENDPOINT, URL
+from experiments.course_study.runners.experiment_model_meter import ModelMeterStop
 
 HOST = urlsplit(ENDPOINT).hostname
 PROBE_URL = ENDPOINT + '/models'

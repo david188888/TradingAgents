@@ -4,8 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.experiment_model_meter import ModelMeterStop, RateCeiling, metered_model_request
-from scripts.rehearsal_budget import RehearsalBudget
+from experiments.course_study.runners.experiment_model_meter import (
+    ModelMeterStop,
+    RateCeiling,
+    metered_model_request,
+)
+from experiments.course_study.runners.rehearsal_budget import RehearsalBudget
 from tradingagents.execution.model_request import invoke_model_request
 
 MODEL = 'deepseek-v4.1-flash-1017'

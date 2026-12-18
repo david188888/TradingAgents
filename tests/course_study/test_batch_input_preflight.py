@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import run_experiment_matrix as matrix
+from experiments.course_study.runners import run_experiment_matrix as matrix
 from tradingagents.research.evidence_freeze import CapabilityStatus, FrozenEvidenceDraft
 
 CUTOFF = '2026-11-30'
@@ -14,7 +14,7 @@ NAMES = ('security_identity', 'fundamentals', 'event_coverage', 'price_history')
 
 @pytest.fixture
 def manifest():
-    path = Path(__file__).resolve().parents[1] / 'experiments' / 'manifest.draft.json'
+    path = Path(__file__).resolve().parents[2] / 'experiments' / 'course_study' / 'manifest.draft.json'
     return json.loads(path.read_bytes())
 
 

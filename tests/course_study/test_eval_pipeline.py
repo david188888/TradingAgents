@@ -5,9 +5,9 @@ from datetime import date
 
 import pytest
 
-from eval.l0_rules import evaluate_l0, read_cost_metrics
-from eval.normalize import normalize_report
-from eval.schemas import SECTION_TITLES, EvidenceBundle, NormalizedReport
+from experiments.course_study.eval.l0_rules import evaluate_l0, read_cost_metrics
+from experiments.course_study.eval.normalize import normalize_report
+from experiments.course_study.eval.schemas import SECTION_TITLES, EvidenceBundle, NormalizedReport
 from tradingagents.agents.schemas._insight import (
     EvidenceCard,
     InsightCatalog,
@@ -272,10 +272,14 @@ def test_missing_native_anchor_is_not_replaced_by_same_alias(report):
     assert evaluate_l0(normalized, EvidenceBundle(merged=merged)).invalid_citations == ("N0",)
 
 
-from eval import aggregate as agg  # noqa: E402
-from eval.pack_builder import build as build_packs  # noqa: E402
-from eval.schemas import DIMENSIONS, PairJudgement, SingleJudgement  # noqa: E402
-from eval.validate_judge import validate  # noqa: E402
+from experiments.course_study.eval import aggregate as agg  # noqa: E402
+from experiments.course_study.eval.pack_builder import build as build_packs  # noqa: E402
+from experiments.course_study.eval.schemas import (  # noqa: E402
+    DIMENSIONS,
+    PairJudgement,
+    SingleJudgement,
+)
+from experiments.course_study.eval.validate_judge import validate  # noqa: E402
 
 
 def _judgement(anon, verdicts, *, ticker='002130.SZ', refs=('E1',), claim='营收为[N1]。'):

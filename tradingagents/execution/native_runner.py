@@ -73,9 +73,10 @@ NEW_STUDY_TIMEOUT_SECONDS = 900
 
 def native_identity(request, *, resumed_gate=None, course_jev_study=False):
     """Freeze the current source, model, transport and Insight policies."""
+    from tradingagents.experiments.course_profile import course_study_gate
     from tradingagents.graph.insight_research import MAX_DECISION_CONFLICT_QUESTIONS
     from tradingagents.llm_clients.structured_output import STRUCTURED_OUTPUT_POLICY
-    from tradingagents.research.jev_gate import course_study_gate, freeze_gate
+    from tradingagents.research.jev_gate import freeze_gate
     from tradingagents.research.native_versions import FINANCIAL_DETAIL_POLICY
 
     subscription = "chatgpt" in stage_model_providers(request.effective_config)
@@ -159,7 +160,7 @@ class NativeResumeGuard:
 
 
 def validate_native_resume(store, run_id, request, *, course_jev_study=False):
-    from tradingagents.research.jev_gate import COURSE_STUDY_VERSION
+    from tradingagents.experiments.course_profile import COURSE_STUDY_VERSION
 
     state = load_checkpoint(store, run_id)
     if state is None or state["identity"].get("workflow_version") != WORKFLOW_VERSION:

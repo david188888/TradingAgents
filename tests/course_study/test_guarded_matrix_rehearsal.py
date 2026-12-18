@@ -18,17 +18,24 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from scripts.ab_matrix_runner import rehearse_abc
-from scripts.experiment_model_meter import ModelMeterStop, RateCeiling, metered_model_request
-from scripts.rehearsal_budget import RehearsalBudget
-from scripts.run_experiment_matrix import market_preflight_projection, project_market_capture
+from experiments.course_study.runners.ab_matrix_runner import rehearse_abc
+from experiments.course_study.runners.experiment_model_meter import (
+    ModelMeterStop,
+    RateCeiling,
+    metered_model_request,
+)
+from experiments.course_study.runners.rehearsal_budget import RehearsalBudget
+from experiments.course_study.runners.run_experiment_matrix import (
+    market_preflight_projection,
+    project_market_capture,
+)
 from tests.test_insight_protocol import proposal
 from tests.v9_fixtures import Session
 from tradingagents.execution.insight_model import InsightModelCaller
 from tradingagents.execution.models import AnalysisRequest
 from tradingagents.execution.native_runner import NativeRunner
+from tradingagents.experiments.course_profile import COURSE_MODEL
 from tradingagents.llm_clients.decisions_client import DECISIONS_ENDPOINT
-from tradingagents.research.jev_gate import COURSE_MODEL
 from tradingagents.runtime.insight_artifacts import read_insight_publication
 from tradingagents.runtime.research_checkpoint import ResearchJournal, load_checkpoint
 from tradingagents.runtime.store import RunStore

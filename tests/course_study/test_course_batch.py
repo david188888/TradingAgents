@@ -8,9 +8,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from scripts import course_batch as batch
-from scripts.course_bailian import MODEL, URL
-from scripts.course_batch import (
+from experiments.course_study.runners import course_batch as batch
+from experiments.course_study.runners.course_bailian import MODEL, URL
+from experiments.course_study.runners.course_batch import (
     CODE_ROOT,
     OFFER_URL,
     CourseAudit,
@@ -20,11 +20,11 @@ from scripts.course_batch import (
     sha,
     verify_free_offer,
 )
-from scripts.experiment_model_meter import ModelMeterStop
+from experiments.course_study.runners.experiment_model_meter import ModelMeterStop
 from tests.test_insight_protocol import proposal
+from tradingagents.experiments.course_profile import COURSE_MODEL
 from tradingagents.experiments.fork import load_frozen_fork
 from tradingagents.llm_clients.decisions_client import DECISIONS_ENDPOINT
-from tradingagents.research.jev_gate import COURSE_MODEL
 from tradingagents.runtime.research_checkpoint import ResearchJournal, load_checkpoint
 from tradingagents.runtime.store import RunStore
 

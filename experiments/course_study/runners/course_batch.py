@@ -18,8 +18,8 @@ from urllib.request import getproxies_environment
 
 import httpx
 
-from scripts.ab_matrix_runner import _rehearse, _verify
-from scripts.course_bailian import (
+from experiments.course_study.runners.ab_matrix_runner import _rehearse, _verify
+from experiments.course_study.runners.course_bailian import (
     ENDPOINT,
     MODEL,
     OUTPUT_CAPS,
@@ -27,24 +27,27 @@ from scripts.course_bailian import (
     RATE,
     guarded_bailian_request,
 )
-from scripts.course_bailian_network import (
+from experiments.course_study.runners.course_bailian_network import (
     BAILIAN_TRANSPORT,
     DNS_URL,
     BailianDirectError,
     bailian_client,
     verify_bailian_direct,
 )
-from scripts.course_decisions import guarded_course_decision
-from scripts.experiment_model_meter import ModelMeterStop
-from scripts.rehearsal_budget import RehearsalBudget
-from scripts.run_experiment_matrix import batch_input_preflight, project_market_capture
+from experiments.course_study.runners.course_decisions import guarded_course_decision
+from experiments.course_study.runners.experiment_model_meter import ModelMeterStop
+from experiments.course_study.runners.rehearsal_budget import RehearsalBudget
+from experiments.course_study.runners.run_experiment_matrix import (
+    batch_input_preflight,
+    project_market_capture,
+)
 from tradingagents.execution.insight_model import InsightModelCaller, InsightUnavailable
 from tradingagents.execution.model_support import unique_object
 from tradingagents.execution.models import AnalysisRequest
 from tradingagents.execution.native_runner import NativeRunner
+from tradingagents.experiments.course_profile import COURSE_MODEL, course_study_gate
 from tradingagents.experiments.fork import load_frozen_fork
 from tradingagents.llm_clients.decisions_client import DECISIONS_ENDPOINT
-from tradingagents.research.jev_gate import COURSE_MODEL, course_study_gate
 from tradingagents.research.native_versions import (
     COURSE_AUTHOR_REPLY_REPAIR,
     INSIGHT_CONTEXT_POLICY,
@@ -52,7 +55,7 @@ from tradingagents.research.native_versions import (
 from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
 from tradingagents.runtime.store import RunStore
 
-CODE_ROOT = Path(__file__).resolve().parents[1]
+CODE_ROOT = Path(__file__).resolve().parents[3]
 FEE_REFERENCE = 'https://help.aliyun.com/zh/model-studio/model-pricing'
 OFFER_URL = f'https://openrouter.ai/api/v1/models/{COURSE_MODEL}/endpoints'
 ROUTER_TRANSPORT = 'https-via-explicit-loopback-http-proxy-v1'
@@ -124,7 +127,7 @@ def write_once(path, value):
 
 def code_identity():
     sources = {str(path.relative_to(CODE_ROOT)): digest(path.read_bytes())
-               for package in ('scripts', 'tradingagents') for path in (CODE_ROOT / package).rglob('*.py')}
+               for package in ('scripts', 'tradingagents', 'experiments') for path in (CODE_ROOT / package).rglob('*.py')}
     sources['pyproject.toml'] = digest((CODE_ROOT / 'pyproject.toml').read_bytes())
     return {'python_sources_sha256': sha(sources),
             'dependencies': {name: version(name) for name in ('httpx', 'httpcore', 'pydantic', 'rfc8785')}}

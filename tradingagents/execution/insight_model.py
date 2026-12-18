@@ -238,7 +238,7 @@ class InsightModelCaller:
         primary = self.config.get("jev_model", "typesafe/jev-1.14")
         fallback = self.config.get("jev_fallback_model")
         logical = f'insight.jev_verify.{insight_id}'
-        from tradingagents.research.jev_gate import COURSE_STUDY_VERSION
+        from tradingagents.experiments.course_profile import COURSE_STUDY_VERSION
 
         gate = self.ledger.journal.state.get('identity', {}).get('jev_gate') or {}
         if gate.get('version') == COURSE_STUDY_VERSION:
@@ -296,7 +296,7 @@ class InsightModelCaller:
             options = {'model': model, 'insight_state': insight_state, 'questions': questions,
                        'timeout': min(remaining, 30), 'retries': retries}
             if self.course_decision_request is not None:
-                from tradingagents.research.jev_gate import COURSE_STUDY_VERSION
+                from tradingagents.experiments.course_profile import COURSE_STUDY_VERSION
 
                 if (journal.state['identity'].get('jev_gate') or {}).get('version') != COURSE_STUDY_VERSION:
                     raise ValueError('guarded Decisions transport is for the isolated course gate only')

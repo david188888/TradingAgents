@@ -3,8 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from scripts.ab_matrix_runner import SimulatedMeteredCaller
-from scripts.rehearsal_budget import RehearsalBudget
+from experiments.course_study.runners.ab_matrix_runner import SimulatedMeteredCaller
+from experiments.course_study.runners.rehearsal_budget import RehearsalBudget
 
 
 def test_unknown_charge_blocks_retry_across_reopen(tmp_path):

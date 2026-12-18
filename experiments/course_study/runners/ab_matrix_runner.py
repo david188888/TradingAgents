@@ -18,10 +18,10 @@ from tradingagents.execution.native_runner import (
     native_identity,
     validate_native_resume,
 )
+from tradingagents.experiments.course_profile import COURSE_MODEL
 from tradingagents.experiments.fork import load_frozen_fork
 from tradingagents.observability.canonical import canonical_sha256
 from tradingagents.observability.observer import DurableRunObserver
-from tradingagents.research.jev_gate import COURSE_MODEL
 from tradingagents.runtime.insight_artifacts import read_insight_publication
 from tradingagents.runtime.ownership import own_run_store
 from tradingagents.runtime.reports import ReportArtifactWriter, build_markdown_from_native_record

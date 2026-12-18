@@ -3,10 +3,11 @@ import json
 import httpx
 import pytest
 
-from scripts.course_decisions import guarded_course_decision
-from scripts.experiment_model_meter import ModelMeterStop
+from experiments.course_study.runners.course_decisions import guarded_course_decision
+from experiments.course_study.runners.experiment_model_meter import ModelMeterStop
+from tradingagents.experiments.course_profile import COURSE_MODEL, course_study_gate
 from tradingagents.llm_clients.decisions_client import DECISIONS_ENDPOINT, JevVerificationError
-from tradingagents.research.jev_gate import COURSE_MODEL, course_study_gate, evaluate
+from tradingagents.research.jev_gate import evaluate
 
 QUESTIONS = {'evidence_sufficient': {'type': 'noul'}, 'reasoning_sound': {'type': 'noul'}}
 STATE = {'private': 'original insight text'}

@@ -36,7 +36,7 @@ def test_independent_acceptance_reports_risk_not_just_coverage():
 
     import pytest
 
-    from eval.jev_acceptance import assess
+    from experiments.course_study.eval.jev_acceptance import assess
 
     p = gate.Qualification('dated', 'vendor', 'scope', 30, gate.PROTOCOL, .8, .6, 'fixture')
     row = {'ticker': 'test', 'id': '1', 'label': 'must_review', 'reason': 'title does not prove exercise',

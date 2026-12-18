@@ -8,18 +8,26 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from scripts.ab_matrix_runner import _append, _authorize, _verify
-from scripts.course_bailian import ENDPOINT, OUTPUT_CAPS, OUTPUT_MARGIN, guarded_bailian_request
-from scripts.course_bailian_network import bailian_client, verify_bailian_direct
-from scripts.course_batch import CourseAudit, sha, write_once
-from scripts.experiment_model_meter import ModelMeterStop, RateCeiling
+from experiments.course_study.runners.ab_matrix_runner import _append, _authorize, _verify
+from experiments.course_study.runners.course_bailian import (
+    ENDPOINT,
+    OUTPUT_CAPS,
+    OUTPUT_MARGIN,
+    guarded_bailian_request,
+)
+from experiments.course_study.runners.course_bailian_network import (
+    bailian_client,
+    verify_bailian_direct,
+)
+from experiments.course_study.runners.course_batch import CourseAudit, sha, write_once
+from experiments.course_study.runners.experiment_model_meter import ModelMeterStop, RateCeiling
 from tradingagents.execution.insight_model import InsightModelCaller
 from tradingagents.execution.models import AnalysisRequest
 from tradingagents.execution.native_runner import NativeRunner, native_identity
+from tradingagents.experiments.course_profile import COURSE_MODEL
 from tradingagents.experiments.fork import load_frozen_fork
 from tradingagents.observability.canonical import canonical_sha256
 from tradingagents.observability.observer import DurableRunObserver
-from tradingagents.research.jev_gate import COURSE_MODEL
 from tradingagents.research.native_versions import COURSE_AUTHOR_REPLY_REPAIR
 from tradingagents.runtime.ownership import own_run_store
 from tradingagents.runtime.reports import ReportArtifactWriter

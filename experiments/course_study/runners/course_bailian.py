@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import httpx
 
-from scripts.experiment_model_meter import ModelMeterStop, RateCeiling
+from experiments.course_study.runners.experiment_model_meter import ModelMeterStop, RateCeiling
 from tradingagents.execution.model_support import unique_object
 
 MODEL = 'deepseek-v4.1-flash-1017'

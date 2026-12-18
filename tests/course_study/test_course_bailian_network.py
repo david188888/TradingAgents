@@ -5,8 +5,8 @@ import httpcore
 import httpx
 import pytest
 
-from scripts import course_bailian_network as network
-from scripts.course_bailian import URL
+from experiments.course_study.runners import course_bailian_network as network
+from experiments.course_study.runners.course_bailian import URL
 
 
 def _answer(owner=None, address='8.140.217.18'):

@@ -1,13 +1,13 @@
 # Offline report evaluation
 
-Run from the TradingAgents worktree. Every command here reads previously saved files; none calls a provider.
+Run from the repository root with `uv run`. Every command here reads previously saved files; none calls a provider.
 
 ## 1. Normalize and screen one report (L0)
 
 ```bash
-python -m eval.l0_rules --source-type tradingagents \
+python -m experiments.course_study.eval.l0_rules --source-type tradingagents \
   --report /path/to/insight-research-v1/report.json --anon-id RPT-001 \
-  --usage /path/to/usage.json --run-meta /path/to/run.json --out eval/artifacts/results
+  --usage /path/to/usage.json --run-meta /path/to/run.json --out experiments/course_study/eval/artifacts/results
 ```
 
 The native input is the saved `InsightReport` JSON, not reader Markdown. Outputs are the normalized Markdown and a per-report `.l0.json`. Native reports use their saved `catalogs.review` as the final reference namespace; local aliases are rebound by stable fact and anchor ID, and `E0`/`N0` mark a missing binding instead of matching an unrelated item that happened to reuse the alias.
@@ -19,11 +19,11 @@ L0 flags candidates, not verified leakage: before a period end a stated period i
 ## 2. Build blind packs
 
 ```bash
-python -m eval.pack_builder --registry registry.json --out eval/artifacts \
+python -m experiments.course_study.eval.pack_builder --registry registry.json --out experiments/course_study/eval/artifacts \
   --members 3 --rates /path/to/rate-scenario.json
 ```
 
-`registry.json` lists each saved report: `source_type`, `condition`, `seed`, `ticker`, `report`, and optionally `company_name`, `industry`, `tier`, `run_store`, `merged`, `cc_evidence`. Native reports get `cutoff_date` and company name from the saved record; CC entries must pass them. Choosing `--rates` reads committed telemetry through `scripts/summarize_v9_usage.py`, so a fork's cost is split into upstream and downstream instead of being guessed.
+`registry.json` lists each saved report: `source_type`, `condition`, `seed`, `ticker`, `report`, and optionally `company_name`, `industry`, `tier`, `run_store`, `merged`, `cc_evidence`. Native reports get `cutoff_date` and company name from the saved record; CC entries must pass them. Choosing `--rates` reads committed telemetry through `scripts/summarize_v9_usage.py` (product telemetry summary), so a fork's cost is split into upstream and downstream instead of being guessed.
 
 The command writes one self-contained `.md` per judgement task under `packs/…` (here `member_N/{single,pairwise}`), a `checklist.csv` per member, and `blind_key.json`. The key is the only identity map and is never uploaded. Single-report IDs are shuffled by `--seed`. Pair task IDs are opaque `PJT-…` values, and which member gets which order is also randomized. Keep `FWD`/`REV` private in the blind key and archive it with the exact packs and returned JSON; rebuilding creates fresh pair task IDs. For two or more members, the orders land with different members. Always use two separate conversations. The builder refuses to overwrite an existing blind key.
 
@@ -32,8 +32,8 @@ Pairs are formed only for the same ticker, cutoff and seed: `C` vs `B`, `B` vs `
 ## 3. Validate returned JSON
 
 ```bash
-python -m eval.validate_judge --outputs eval/artifacts/raw_judge_outputs \
-  --blind-key eval/artifacts/blind_key.json
+python -m experiments.course_study.eval.validate_judge --outputs experiments/course_study/eval/artifacts/raw_judge_outputs \
+  --blind-key experiments/course_study/eval/artifacts/blind_key.json
 ```
 
 Markdown fences are stripped; schema, enum, score range, `anon_id`/`pair_id` and ticker are checked against the blind key, and JSON syntax errors report a line and column. Missing `FWD`/`REV` partners and the live position-consistency figure are printed.
@@ -41,8 +41,8 @@ Markdown fences are stripped; schema, enum, score range, `anon_id`/`pair_id` and
 ## 4. Aggregate
 
 ```bash
-python -m eval.aggregate --blind-key eval/artifacts/blind_key.json \
-  --judge-outputs eval/artifacts/raw_judge_outputs --out eval/artifacts/results
+python -m experiments.course_study.eval.aggregate --blind-key experiments/course_study/eval/artifacts/blind_key.json \
+  --judge-outputs experiments/course_study/eval/artifacts/raw_judge_outputs --out experiments/course_study/eval/artifacts/results
 ```
 
 Outputs `summary_main_table.tex`, `summary_cost_completeness.tex`, `summary_external_ref.tex` (all available paired comparisons, not necessarily external), `summary_industry_2x2.tex` (when tiers exist), `jev_error_analysis.json` and `summary.json`. Use a new output directory to preserve archived results.
@@ -55,7 +55,7 @@ Jev bypass analysis reads the saved C run's checkpoint and maps judged error cla
 
 ## Jev model qualification
 
-1. Use `python -m eval.jev_blind initial.json reviewer.json` with a saved upstream freeze. Give reviewers separate copies, not model scores, B critiques, revised Claims or run directories. Label each original Insight `may_skip` or `must_review`, citing the full evidence packet and recording a reason; insufficient evidence goes to review. Resolve disagreements independently before revealing scores.
+1. Use `python -m experiments.course_study.eval.jev_blind initial.json reviewer.json` with a saved upstream freeze. Give reviewers separate copies, not model scores, B critiques, revised Claims or run directories. Label each original Insight `may_skip` or `must_review`, citing the full evidence packet and recording a reason; insufficient evidence goes to review. Resolve disagreements independently before revealing scores.
 2. Use non-study development companies to choose the support and conflict thresholds. Freeze the rule, risk tolerance and acceptance criteria **before** testing on separate companies. Never tune on the eight formal companies. Keep dated label provenance, split, protocol, candidate scope, counts and actual paired complete-report costs. Constructed errors are stress tests, not prevalence estimates.
-3. Run `python -m eval.jev_acceptance acceptance.json` offline. Top-level keys: `profile` (fields of `Qualification` in `tradingagents/research/jev_gate.py`), `development_companies` (ticker list), `cases`. Each case supplies `ticker`, `id`, adjudicated `label`, `reason`, `model` (returned snapshot), `provider`, `context`, `protocol`, `candidate_limit`, `cited_covered`, `scores` and original `question_ids` (not derived from received answers). It rejects company overlap and reports pooled and per-company wrong/cleared counts, coverage and the exact profile digest. No clears means unknown risk, not zero risk. This tool neither establishes independence automatically nor promotes a model.
+3. Run `python -m experiments.course_study.eval.jev_acceptance acceptance.json` offline. Top-level keys: `profile` (fields of `Qualification` in `tradingagents/research/jev_gate.py`), `development_companies` (ticker list), `cases`. Each case supplies `ticker`, `id`, adjudicated `label`, `reason`, `model` (returned snapshot), `provider`, `context`, `protocol`, `candidate_limit`, `cited_covered`, `scores` and original `question_ids` (not derived from received answers). It rejects company overlap and reports pooled and per-company wrong/cleared counts, coverage and the exact profile digest. No clears means unknown risk, not zero risk. This tool neither establishes independence automatically nor promotes a model.
 4. Review uncertainty, full-report quality/completion and net cost against the predeclared limits. Only then commit the validated `Qualification` plus its durable `validation_record` reference to the reviewed registry. A new question template, evidence selector/truncation semantics or input scope requires a new protocol/scope and requalification. Freeze the digest and exact model snapshot for each formal condition; never silently substitute a cheaper model mid-batch.

@@ -22,6 +22,7 @@ from tradingagents.agents.schemas._insight import (
 )
 from tradingagents.agents.schemas._verification_plan import canonical_sha256
 from tradingagents.execution.insight_model import DecisionVerificationFailed, InsightUnavailable
+from tradingagents.experiments.course_profile import COURSE_STUDY_VERSION
 from tradingagents.llm_clients.decisions_client import TARGETED_REVIEW_POLICY
 from tradingagents.research.evidence_retrieval import related_fact_refs, retrieve_evidence
 from tradingagents.research.insight_report import parse_insight_report, validate_saved_synthesis
@@ -32,7 +33,6 @@ from tradingagents.research.insights import (
     project_insight_text,
 )
 from tradingagents.research.jev_candidates import select_jev_candidates
-from tradingagents.research.jev_gate import COURSE_STUDY_VERSION
 from tradingagents.research.native_versions import (
     COURSE_AUTHOR_REPLY_REPAIR,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,

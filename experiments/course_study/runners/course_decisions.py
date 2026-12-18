@@ -5,9 +5,9 @@ from decimal import Decimal
 
 import httpx
 
-from scripts.experiment_model_meter import ModelMeterStop
+from experiments.course_study.runners.experiment_model_meter import ModelMeterStop
+from tradingagents.experiments.course_profile import COURSE_MODEL
 from tradingagents.llm_clients.decisions_client import DECISIONS_ENDPOINT, JevVerificationError
-from tradingagents.research.jev_gate import COURSE_MODEL
 
 _METADATA_FIELDS = ('id', 'model', 'provider')
 

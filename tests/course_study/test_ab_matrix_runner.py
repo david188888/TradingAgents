@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import requests
 
-from scripts.ab_matrix_runner import rehearse_ab
+from experiments.course_study.runners.ab_matrix_runner import rehearse_ab
 from tests.test_insight_protocol import proposal
 from tests.v9_fixtures import Session, Sources, setup
 from tradingagents.execution.native_runner import NativeRunner
@@ -152,19 +152,22 @@ def test_rehearsal_archives_failure_without_retry(tmp_path, local_run):
 @pytest.mark.parametrize('size', [1, 16], ids=['single', 'matrix'])
 def test_abc_restarts_after_saved_screen_without_rebilling(tmp_path, monkeypatch, local_run, size):
     """Native execution with synthetic data, model transport and per-call charges only."""
-    from eval.l0_rules import evaluate_l0
-    from eval.normalize import normalize_report
-    from eval.pack_builder import build
-    from eval.schemas import EvidenceBundle
-    from scripts.ab_matrix_runner import SimulatedMeteredCaller, rehearse_abc
-    from scripts.rehearsal_budget import RehearsalBudget
-    from scripts.run_experiment_matrix import plan_abc
+    from experiments.course_study.eval.l0_rules import evaluate_l0
+    from experiments.course_study.eval.normalize import normalize_report
+    from experiments.course_study.eval.pack_builder import build
+    from experiments.course_study.eval.schemas import EvidenceBundle
+    from experiments.course_study.runners.ab_matrix_runner import (
+        SimulatedMeteredCaller,
+        rehearse_abc,
+    )
+    from experiments.course_study.runners.rehearsal_budget import RehearsalBudget
+    from experiments.course_study.runners.run_experiment_matrix import plan_abc
     from tradingagents.runtime.research_checkpoint import ResearchJournal
 
     requests_by_seed, fixture_runner, _ = local_run
     plan = None
     if size == 16:
-        manifest_path = Path(__file__).resolve().parents[1] / 'experiments' / 'manifest.draft.json'
+        manifest_path = Path(__file__).resolve().parents[2] / 'experiments' / 'course_study' / 'manifest.draft.json'
         plan = plan_abc(json.loads(manifest_path.read_text(encoding='utf-8')))
         base = next(iter(requests_by_seed.values()))
         requests_by_seed = {(row['ticker'], row['seed']): replace(
@@ -291,12 +294,13 @@ def test_abc_restarts_after_saved_screen_without_rebilling(tmp_path, monkeypatch
 ])
 def test_course_gate_isolated_from_production_and_routes_saved_forks(tmp_path, monkeypatch, local_run,
                                                                     outcome, gate_reason, c_challenged):
-    from scripts.ab_matrix_runner import rehearse_abc
+    from experiments.course_study.runners.ab_matrix_runner import rehearse_abc
     from tradingagents.execution.insight_model import InsightUnavailable
     from tradingagents.execution.native_runner import native_identity, validate_native_resume
+    from tradingagents.experiments.course_profile import COURSE_MODEL, COURSE_STUDY_VERSION
     from tradingagents.experiments.fork import load_frozen_fork
     from tradingagents.observability.observer import DurableRunObserver
-    from tradingagents.research.jev_gate import COURSE_MODEL, COURSE_STUDY_VERSION, profile_digest
+    from tradingagents.research.jev_gate import profile_digest
     from tradingagents.runtime.research_checkpoint import (
         ResearchCheckpointConflict,
         ResearchJournal,

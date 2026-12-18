@@ -3,12 +3,16 @@ from pathlib import Path
 
 import pytest
 
-from scripts.run_experiment_matrix import market_preflight, plan_ab, plan_abc
+from experiments.course_study.runners.run_experiment_matrix import (
+    market_preflight,
+    plan_ab,
+    plan_abc,
+)
 
 
 @pytest.fixture
 def manifest():
-    path = Path(__file__).resolve().parents[1] / "experiments" / "manifest.draft.json"
+    path = Path(__file__).resolve().parents[2] / "experiments" / "course_study" / "manifest.draft.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 
