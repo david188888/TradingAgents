@@ -4,16 +4,15 @@ Covers:
 - Symbol conversion and index registry
 - Response parsing (tables, EDB series, numeric coercion, INVALID→null)
 - Error classification (CLI envelopes → typed exceptions)
-- Transport safety (realpath, @file params, no key in argv)
+- Transport safety (realpath, 4.x gate, inline JSON params, no key in argv)
 - Config feature flag and typed unavailability
-- Contract hash drift detection
+- Installed skill version drift detection
 - Live smoke (skipped without WIND_API_KEY)
 """
 
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 import os
@@ -33,10 +32,8 @@ from tradingagents.dataflows.wind_provider import (
     WindEnvelope,
     WindError,
     WindNetworkError,
-    WindNoResultsError,
     WindNotConfiguredError,
     WindParamError,
-    WindQuotaError,
     WindRateLimitError,
     WindTransport,
     _coerce_numeric,
@@ -79,16 +76,10 @@ def mock_transport():
     set_transport(None)
 
 
-def _load_fixture(name: str) -> dict:
-    """Load a raw CLI JSON fixture."""
-    with open(FIXTURES_DIR / name, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def _envelope_from_fixture(name: str, server: str, tool: str) -> WindEnvelope:
-    """Parse a fixture file into a WindEnvelope."""
-    raw = _load_fixture(name)
-    return _parse_envelope(json.dumps(raw), server, tool)
+def _envelope_from_fixture(name: str, tool: str) -> WindEnvelope:
+    """Parse a captured wind-mcp-skill 4.0.0 stdout fixture into a WindEnvelope."""
+    stdout = (FIXTURES_DIR / name).read_text(encoding="utf-8")
+    return _parse_envelope(stdout, tool)
 
 
 # ---------------------------------------------------------------------------
@@ -152,52 +143,9 @@ class TestIndexRegistry:
 
 
 class TestAdjustedStockHistory:
-    def test_requests_explicit_forward_adjusted_daily_bars(self, wind_enabled, mock_transport):
-        mock_transport.call.return_value = WindEnvelope(
-            is_error=False,
-            server_type="stock_data",
-            tool_name="get_stock_kline",
-            data={
-                "data": {
-                    "columns": [
-                        {"name": "TIME", "type": "date"},
-                        {"name": "OPEN", "type": "number"},
-                        {"name": "CLOSE", "type": "number"},
-                        {"name": "VOLUME", "type": "number"},
-                    ],
-                    "rows": [
-                        ["2026-08-11", 10.0, 10.5, 1000],
-                        ["2026-08-12", 10.5, 11.0, 1100],
-                    ],
-                }
-            },
-            cli_meta={"completeness": "complete"},
-        )
-
-        result = get_stock_adjusted_price_history("603019.SS", "2026-08-11", "2026-08-12")
-
-        mock_transport.call.assert_called_once_with(
-            "stock_data",
-            "get_stock_kline",
-            {
-                "windcode": "603019.SH",
-                "begin_date": "2026-08-11",
-                "end_date": "2026-08-12",
-                "period": "1d",
-                "aftype": "0",
-                "afdate": "2026-08-12",
-                "issusp": "0",
-            },
-        )
-        assert result.coverage.source_id == "wind.stock_kline_qfq_daily"
-        assert result.coverage.price_basis == "qfq"
-        assert result.coverage.adjustment_verified is True
-        assert result.coverage.completeness == "complete"
-        assert "# Adjustment source: wind.stock_data.get_stock_kline(aftype=0,afdate=2026-08-12)" in result
-
-    def test_rejects_reversed_window(self, wind_enabled, mock_transport):
-        with pytest.raises(ValueError, match="cannot be after"):
-            get_stock_adjusted_price_history("603019.SS", "2026-08-12", "2026-08-11")
+    def test_unavailable_in_skill_4_without_calling_wind(self, wind_enabled, mock_transport):
+        with pytest.raises(WindNotConfiguredError, match="no verified forward-adjusted"):
+            get_stock_adjusted_price_history("603019.SS", "2026-08-11", "2026-08-12")
         mock_transport.call.assert_not_called()
 
 
@@ -243,7 +191,7 @@ class TestNumericCoercion:
 class TestTableExtraction:
     def test_extract_from_price_indicators(self):
         envelope = _envelope_from_fixture(
-            "index_snapshot.raw.json", "index_data", "get_index_price_indicators"
+            "index_snapshot.raw.json", "get_index_price_indicators"
         )
         tables = _extract_tables(envelope.data)
         assert len(tables) == 1
@@ -253,34 +201,32 @@ class TestTableExtraction:
         assert len(t.rows) == 1
         # Numeric string should be coerced
         row = t.row_dicts()[0]
-        assert row["最新成交价"] == 4690.92
+        assert row["最新成交价"] == 3990.7
         assert row["Wind代码"] == "000300.SH"
 
     def test_extract_from_kline(self):
-        envelope = _envelope_from_fixture(
-            "index_kline.raw.json", "index_data", "get_index_kline"
-        )
+        envelope = _envelope_from_fixture("index_kline.raw.json", "get_index_kline")
         tables = _extract_tables(envelope.data)
         assert len(tables) == 1
         t = tables[0]
         assert "TIME" in t.columns
         assert "OPEN" in t.columns
-        assert len(t.rows) == 8
+        assert len(t.rows) == 4
         # All OHLC values should be numeric
         for row in t.rows:
             assert isinstance(row[1], (int, float))  # OPEN
 
     def test_extract_from_fundamentals(self):
         envelope = _envelope_from_fixture(
-            "index_fundamentals.raw.json", "index_data", "get_index_fundamentals"
+            "index_fundamentals.raw.json", "get_index_fundamentals"
         )
         tables = _extract_tables(envelope.data)
         assert len(tables) == 1
         t = tables[0]
         assert "最新PE" in t.columns
         row = t.row_dicts()[0]
-        assert row["最新PE"] == 14.3656
-        assert row["最新PB"] == 1.4692
+        assert row["最新PE"] == 13.1809
+        assert row["最新PB"] == 1.3683
 
     def test_empty_tables(self):
         assert _extract_tables(None) == []
@@ -303,7 +249,7 @@ class TestTableExtraction:
 class TestEdbExtraction:
     def test_search_results(self):
         envelope = _envelope_from_fixture(
-            "edb_search_gdp.raw.json", "economic_data", "natural_language_get_edb_data"
+            "edb_search_gdp.raw.json", "economic_search_indicator"
         )
         series = _extract_edb_series(envelope.data)
         assert len(series) == 4
@@ -314,16 +260,15 @@ class TestEdbExtraction:
 
     def test_fetch_results(self):
         envelope = _envelope_from_fixture(
-            "edb_fetch_gdp.raw.json", "economic_data", "natural_language_get_edb_data"
+            "edb_series_gdp.raw.json", "economic_get_indicator_series"
         )
         series = _extract_edb_series(envelope.data)
         assert len(series) == 1
         s = series[0]
         assert s.code == "M0001395"
-        assert len(s.dates) == 2
-        assert len(s.values) == 2
-        assert s.values[0] == 1348066.2
-        assert s.dates[0] == "20241231"
+        assert s.unit == "亿元"
+        assert s.dates == ("20251231",)
+        assert s.values == (1401879.174628,)
 
     def test_malformed_items_are_skipped(self):
         data = {
@@ -335,17 +280,6 @@ class TestEdbExtraction:
         assert len(series) == 1
         assert series[0].code == "X"
 
-    def test_risk_metrics_table(self):
-        envelope = _envelope_from_fixture(
-            "risk_metrics.raw.json", "stock_data", "get_risk_metrics"
-        )
-        tables = _extract_tables(envelope.data)
-        assert len(tables) == 1
-        row = tables[0].row_dicts()[0]
-        assert row["Wind代码"] == "300750.SZ"
-        assert row["证券简称"] == "宁德时代"
-        assert isinstance(row["过去1年的BETA"], (int, float))
-
 
 # ---------------------------------------------------------------------------
 # 3. Error classification
@@ -353,87 +287,54 @@ class TestEdbExtraction:
 
 
 class TestErrorClassification:
-    def _make_error_envelope(self, code: str, message: str = "test error") -> str:
-        return json.dumps(
-            {
-                "ok": False,
-                "error": {
-                    "code": code,
-                    "message": message,
-                    "details": {},
-                    "retry": {"allowed": False},
-                },
-            }
+    """wind-mcp-skill 4.x prints one flat ``{"ok": false, ...}`` line on failure."""
+
+    @staticmethod
+    def _flat(code: str, status: int | None = None, message: str = "test error") -> str:
+        payload: dict = {"ok": False, "code": code, "message": message}
+        if status is not None:
+            payload["status"] = status
+        return json.dumps(payload, ensure_ascii=False)
+
+    @pytest.mark.parametrize(
+        "code,status,exception",
+        [
+            ("AUTH_ERROR", 401, WindAuthError),
+            ("PERMISSION_DENIED", 403, WindAuthError),
+            ("TOOL_ERROR", 429, WindRateLimitError),
+            ("SERVICE_ERROR", 429, WindRateLimitError),
+            ("SERVICE_ERROR", 503, WindNetworkError),
+            ("TOOL_ERROR", 500, WindNetworkError),
+            ("NETWORK_ERROR", None, WindNetworkError),
+            ("TIMEOUT", None, WindNetworkError),
+            ("TOOL_ERROR", 400, WindParamError),
+            ("USAGE_ERROR", None, WindParamError),
+            ("LEGACY_USAGE", None, WindParamError),
+            ("NODE_TOO_OLD", None, WindNotConfiguredError),
+        ],
+    )
+    def test_flat_error_classes(self, code, status, exception):
+        with pytest.raises(exception) as info:
+            _parse_envelope(self._flat(code, status), "get_index_kline")
+        assert code in str(info.value)
+
+    def test_unknown_tool_is_param_error(self):
+        # Captured live from wind-mcp-skill 4.0.0 for a retired 2.x tool name.
+        raw = self._flat(
+            "TOOL_ERROR", 400,
+            "未知工具 get_risk_metrics，请先调用 market_search_tools，从返回的工具中选择。",
         )
-
-    def test_auth_error(self):
-        with pytest.raises(WindAuthError):
-            _parse_envelope(
-                self._make_error_envelope("AUTH_ERROR", "invalid key"),
-                "stock_data",
-                "get_stock_quote",
-            )
-
-    def test_quota_error(self):
-        with pytest.raises(WindQuotaError):
-            _parse_envelope(
-                self._make_error_envelope("DAILY_LIMIT_ERROR"),
-                "stock_data",
-                "x",
-            )
-
-    def test_rate_limit_error(self):
-        with pytest.raises(WindRateLimitError):
-            _parse_envelope(
-                self._make_error_envelope("RATE_LIMIT_ERROR"),
-                "stock_data",
-                "x",
-            )
-
-    def test_network_error(self):
-        with pytest.raises(WindNetworkError):
-            _parse_envelope(
-                self._make_error_envelope("NETWORK_ERROR"),
-                "stock_data",
-                "x",
-            )
-
-    def test_no_results_error(self):
-        with pytest.raises(WindNoResultsError):
-            _parse_envelope(
-                self._make_error_envelope("NO_RESULTS"),
-                "stock_data",
-                "x",
-            )
-
-    def test_param_error(self):
-        with pytest.raises(WindParamError):
-            _parse_envelope(
-                self._make_error_envelope("ROUTE_ERROR"),
-                "stock_data",
-                "x",
-            )
+        with pytest.raises(WindParamError, match="未知工具"):
+            _parse_envelope(raw, "get_risk_metrics")
 
     def test_unknown_error_code(self):
         with pytest.raises(WindError):
-            _parse_envelope(
-                self._make_error_envelope("SOMETHING_NEW"),
-                "stock_data",
-                "x",
-            )
+            _parse_envelope(self._flat("SOMETHING_NEW"), "x")
 
-    def test_numeric_error_code_is_normalized_to_string(self):
-        from tradingagents.dataflows.wind_provider import _classify_wind_code
-
-        # The CLI normally uses named codes, but numeric codes must never
-        # bypass the code map solely because they arrived as an int.
-        exc = _classify_wind_code(str(401), "unauthorized")
-        assert isinstance(exc, WindAuthError)
-        assert exc.code == "401"
-
-    def test_non_json_output(self):
-        with pytest.raises(WindNetworkError, match="non-JSON"):
-            _parse_envelope("not json at all", "stock_data", "x")
+    def test_plain_text_result_is_data_not_error(self):
+        envelope = _parse_envelope("没找到数据\n", "get_index_kline")
+        assert envelope.data == "没找到数据"
+        assert _extract_tables(envelope.data) == []
 
 
 class TestCliErrorClassification:
@@ -442,16 +343,14 @@ class TestCliErrorClassification:
     def test_classify_from_stdout_json(self):
         from tradingagents.dataflows.wind_provider import _classify_cli_error
 
-        stdout = json.dumps(
-            {"ok": False, "error": {"code": "AUTH_ERROR", "message": "bad key"}}
-        )
-        exc = _classify_cli_error(stdout, "", "stock_data", "get_stock_quote")
+        stdout = json.dumps({"ok": False, "code": "AUTH_ERROR", "message": "bad key", "status": 401})
+        exc = _classify_cli_error(stdout, "", "get_index_kline")
         assert isinstance(exc, WindAuthError)
 
     def test_classify_empty_output(self):
         from tradingagents.dataflows.wind_provider import _classify_cli_error
 
-        exc = _classify_cli_error("", "", "stock_data", "get_stock_quote")
+        exc = _classify_cli_error("", "", "get_index_kline")
         assert isinstance(exc, WindNetworkError)
 
 
@@ -473,6 +372,7 @@ class TestWindCliTransport:
         # Create a fake cli.mjs
         real_cli = tmp_path / "real_cli.mjs"
         real_cli.write_text("// fake")
+        (tmp_path / "mcp.mjs").write_text("export const SKILL_VERSION = '4.0.0';")
         link_dir = tmp_path / "link_dir"
         link_dir.mkdir()
         link_cli = link_dir / "cli.mjs"
@@ -485,8 +385,20 @@ class TestWindCliTransport:
         assert os.path.islink(link_cli)  # still a symlink
         assert resolved == str(real_cli)  # but resolved to real path
 
-    def test_call_uses_atfile_and_no_key_in_argv(self, monkeypatch, tmp_path):
-        """Verify subprocess is called with @file params and no key in argv."""
+    @pytest.mark.parametrize("mcp_text", [None, "export const SKILL_VERSION = '2.0.4';"])
+    def test_resolve_cli_path_rejects_non_4x_skill(self, monkeypatch, tmp_path, mcp_text):
+        cli = tmp_path / "cli.mjs"
+        cli.write_text("// fake")
+        if mcp_text is not None:
+            (tmp_path / "mcp.mjs").write_text(mcp_text)
+        monkeypatch.setenv("WIND_CLI_PATH", str(cli))
+        from tradingagents.dataflows.wind_provider import _resolve_cli_path
+
+        with pytest.raises(WindNotConfiguredError, match="not version 4.x"):
+            _resolve_cli_path()
+
+    def test_call_passes_inline_json_and_no_key_in_argv(self, monkeypatch, tmp_path):
+        """Verify the 4.x argv shape (call <tool> <json>) and no key in argv."""
         fake_cli = tmp_path / "cli.mjs"
         fake_cli.write_text("// fake")
 
@@ -497,25 +409,10 @@ class TestWindCliTransport:
             nonlocal captured_args, captured_env
             captured_args = argv
             captured_env = kwargs.get("env", {})
-            # Return a minimal valid envelope
+            # 4.x prints Wind's tool result text as-is
             result = MagicMock()
             result.returncode = 0
-            result.stdout = json.dumps(
-                {
-                    "content": [
-                        {"type": "text", "text": json.dumps({"data": {}, "error": None})}
-                    ],
-                    "isError": False,
-                    "cli_meta": {
-                        "schema_version": "1.0",
-                        "server_type": "index_data",
-                        "tool_name": "get_index_price_indicators",
-                        "completeness": "unknown",
-                        "tables": [],
-                        "warnings": [],
-                    },
-                }
-            )
+            result.stdout = json.dumps({"data": {}, "error": None})
             result.stderr = ""
             return result
 
@@ -525,17 +422,16 @@ class TestWindCliTransport:
             cli_path=str(fake_cli),
             api_key="ak_testsecret123",
         )
-        transport.call("index_data", "get_index_price_indicators", {"windcode": "000300.SH"})
+        envelope = transport.call(
+            "get_index_basicinfo", {"question": "查询000300.SH指数的基本信息"}
+        )
+        assert envelope.data == {"data": {}, "error": None}
 
-        # Verify argv structure
+        # Verify argv structure: node cli.mjs call <toolName> <params JSON>
         assert captured_args is not None
-        assert captured_args[0] == "node"
-        assert captured_args[1] == str(fake_cli)
-        assert captured_args[2] == "call"
-        assert captured_args[3] == "index_data"
-        assert captured_args[4] == "get_index_price_indicators"
-        # Param must be @file, not inline JSON
-        assert captured_args[5].startswith("@")
+        assert len(captured_args) == 5
+        assert captured_args[:4] == ["node", str(fake_cli), "call", "get_index_basicinfo"]
+        assert json.loads(captured_args[4]) == {"question": "查询000300.SH指数的基本信息"}
         # Key must NOT appear in argv
         argv_str = " ".join(captured_args)
         assert "testsecret" not in argv_str
@@ -555,7 +451,7 @@ class TestWindCliTransport:
         monkeypatch.setattr(subprocess, "run", fake_run)
         transport = WindCliTransport(cli_path=str(fake_cli), api_key="test")
         with pytest.raises(WindNetworkError, match="timed out"):
-            transport.call("index_data", "get_index_quote", {"windcode": "000300.SH"})
+            transport.call("get_index_price_indicators", {"windcode": "000300.SH"})
 
     def test_no_output_raises_network_error(self, monkeypatch, tmp_path):
         fake_cli = tmp_path / "cli.mjs"
@@ -566,7 +462,7 @@ class TestWindCliTransport:
 
         transport = WindCliTransport(cli_path=str(fake_cli), api_key="test")
         with pytest.raises(WindNetworkError, match="no output"):
-            transport.call("index_data", "get_index_quote", {"windcode": "000300.SH"})
+            transport.call("get_index_price_indicators", {"windcode": "000300.SH"})
 
     def test_config_applied_to_transport(self, monkeypatch):
         """Configured timeout/concurrency must reach the lazy transport."""
@@ -596,7 +492,7 @@ class TestWindCliTransport:
 
         monkeypatch.setattr(subprocess, "run", fake_run)
         transport = WindCliTransport(cli_path=str(fake_cli), api_key="test")
-        transport.call("index_data", "get_index_quote", {"windcode": "000300.SH"})
+        transport.call("get_index_price_indicators", {"windcode": "000300.SH"})
         assert captured_kwargs["encoding"] == "utf-8"
         assert captured_kwargs["errors"] == "replace"
 
@@ -631,7 +527,7 @@ class TestWindCliTransport:
         threads = [
             threading.Thread(
                 target=transport.call,
-                args=("index_data", "get_index_quote", {"windcode": f"{i:06d}.SH"}),
+                args=("get_index_price_indicators", {"windcode": f"{i:06d}.SH"}),
             )
             for i in range(4)
         ]
@@ -689,48 +585,23 @@ class TestConfigFlag:
 # ---------------------------------------------------------------------------
 
 
-class TestContractHashes:
-    """Verify the pinned wind-mcp-skill files haven't changed unexpectedly.
+class TestInstalledSkillVersion:
+    """Detect drift of the locally installed wind-mcp-skill (it auto-updates).
 
-    If these hashes change, it means the skill was updated and the provider
-    must be re-validated against the new contract before bumping SKILL_VERSION.
+    If this fails, the skill changed version: re-validate the provider's tool
+    names and output shapes against it before bumping SKILL_VERSION.
     """
 
-    SKILL_DIR = Path.home() / ".claude" / "skills" / "wind-mcp-skill" / "scripts"
+    MCP_MJS = Path.home() / ".claude" / "skills" / "wind-mcp-skill" / "scripts" / "mcp.mjs"
 
-    EXPECTED_HASHES = {
-        "tool-manifest.json": "b19f6c3ebb812ea3e48396dcc2ec266c6bb955bbff7fc8925f33e263eeaad06c",
-        "call-rules.json": "afdd9899d9e4afecba6383910d830c55d987a0b9447aa46f81562e842507ef64",
-    }
-
-    @pytest.mark.skipif(
-        not SKILL_DIR.exists(), reason="wind-mcp-skill not installed"
-    )
-    @pytest.mark.unit
-    def test_manifest_hash(self):
-        for filename, expected in self.EXPECTED_HASHES.items():
-            path = self.SKILL_DIR / filename
-            if path.exists():
-                actual = hashlib.sha256(path.read_bytes()).hexdigest()
-                assert actual == expected, (
-                    f"{filename} hash changed! "
-                    f"expected={expected} actual={actual}. "
-                    f"Re-validate the Wind provider against the new {filename} "
-                    f"and update EXPECTED_HASHES + SKILL_VERSION."
-                )
-
-    @pytest.mark.skipif(
-        not SKILL_DIR.exists(), reason="wind-mcp-skill not installed"
-    )
+    @pytest.mark.skipif(not MCP_MJS.exists(), reason="wind-mcp-skill not installed")
     @pytest.mark.unit
     def test_skill_version_constant(self):
-        cli_mjs = self.SKILL_DIR / "cli.mjs"
-        if cli_mjs.exists():
-            content = cli_mjs.read_text(encoding="utf-8")
-            assert f"SKILL_VERSION = '{SKILL_VERSION}'" in content, (
-                f"cli.mjs SKILL_VERSION does not match provider constant "
-                f"'{SKILL_VERSION}'. Update the pinned version."
-            )
+        content = self.MCP_MJS.read_text(encoding="utf-8")
+        assert f"SKILL_VERSION = '{SKILL_VERSION}'" in content, (
+            f"installed wind-mcp-skill version does not match provider constant "
+            f"'{SKILL_VERSION}'. Re-validate and update the pinned version."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -745,95 +616,75 @@ class TestProviderWithMock:
     def _setup(self, wind_enabled, mock_transport):
         self.mock = mock_transport
 
-    def _mock_with_fixture(self, fixture_name, server, tool):
-        envelope = _envelope_from_fixture(fixture_name, server, tool)
-        self.mock.call.return_value = envelope
+    def _mock_with_fixture(self, fixture_name, tool):
+        self.mock.call.return_value = _envelope_from_fixture(fixture_name, tool)
 
     def test_index_snapshot(self):
-        self._mock_with_fixture(
-            "index_snapshot.raw.json", "index_data", "get_index_price_indicators"
-        )
+        self._mock_with_fixture("index_snapshot.raw.json", "get_index_price_indicators")
         result = get_index_snapshot("000300.SH")
-        assert "4690.92" in result
+        assert "3990.7" in result
+        assert "# Source: wind (get_index_price_indicators, skill 4.0.0)" in result
         assert "沪深300" not in result  # code is used, not name in header
         assert "000300.SH" in result
         assert hasattr(result, "coverage")
         assert result.coverage.item_count == 1
-        # Verify the transport was called with correct server/tool
-        call_args = self.mock.call.call_args
-        assert call_args[0][0] == "index_data"
-        assert call_args[0][1] == "get_index_price_indicators"
+        self.mock.call.assert_called_once_with(
+            "get_index_price_indicators", {"windcode": "000300.SH"}
+        )
 
     def test_index_history(self):
-        self._mock_with_fixture(
-            "index_kline.raw.json", "index_data", "get_index_kline"
-        )
-        result = get_index_history("000300.SH", "2026-08-01", "2026-08-12")
+        self._mock_with_fixture("index_kline.raw.json", "get_index_kline")
+        result = get_index_history("000300.SH", "2026-12-08", "2026-12-12")
         assert "TIME" in result
         assert "OPEN" in result
-        assert "4561.82" in result
-        assert result.coverage.actual_start == "2026-08-03"
-        assert result.coverage.actual_end == "2026-08-12"
+        assert "4013.84" in result
+        assert result.coverage.actual_start == "2026-12-08"
+        assert result.coverage.actual_end == "2026-12-11"
+        self.mock.call.assert_called_once_with(
+            "get_index_kline",
+            {"windcode": "000300.SH", "begin_date": "2026-12-08", "end_date": "2026-12-12", "period": "1d"},
+        )
 
     def test_index_profile(self):
-        self._mock_with_fixture(
-            "index_basicinfo.raw.json", "index_data", "get_index_basicinfo"
-        )
+        self._mock_with_fixture("index_basicinfo.raw.json", "get_index_basicinfo")
         result = get_index_profile("000300.SH")
         assert "中证指数有限公司" in result
         assert "300" in result
 
     def test_index_fundamentals(self):
-        self._mock_with_fixture(
-            "index_fundamentals.raw.json", "index_data", "get_index_fundamentals"
-        )
+        self._mock_with_fixture("index_fundamentals.raw.json", "get_index_fundamentals")
         result = get_index_fundamentals("000300.SH")
-        assert "14.3656" in result
-        assert "1.4692" in result
+        assert "13.1809" in result
+        assert "1.3683" in result
 
     def test_edb_search(self):
-        self._mock_with_fixture(
-            "edb_search_gdp.raw.json", "economic_data", "natural_language_get_edb_data"
-        )
+        self._mock_with_fixture("edb_search_gdp.raw.json", "economic_search_indicator")
         result = search_macro_series("中国GDP")
         assert "M5567876" in result
         assert "M0001395" in result
         assert "国家统计局" in result
+        assert "# Source: wind (economic_search_indicator, skill 4.0.0)" in result
+        self.mock.call.assert_called_once_with("economic_search_indicator", {"question": "中国GDP"})
 
     def test_edb_fetch(self):
-        self._mock_with_fixture(
-            "edb_fetch_gdp.raw.json", "economic_data", "natural_language_get_edb_data"
+        self._mock_with_fixture("edb_series_gdp.raw.json", "economic_get_indicator_series")
+        result = get_macro_series("M0001395", "2025-01-01", "2025-12-31")
+        assert "1401879.174628" in result
+        assert "20251231" in result
+        assert result.coverage.item_count == 1
+        assert result.coverage.source_id == "wind.economic_get_indicator_series"
+        self.mock.call.assert_called_once_with(
+            "economic_get_indicator_series",
+            {"metricCodes": ["M0001395"], "startDate": "2025-01-01", "endDate": "2025-12-31"},
         )
-        result = get_macro_series("M0001395", "2023-01-01", "2025-12-31")
-        assert "1348066.2" in result
-        assert "20241231" in result
-        assert result.coverage.item_count == 2
 
-    def test_risk_metrics(self):
-        self._mock_with_fixture(
-            "risk_metrics.raw.json", "stock_data", "get_risk_metrics"
-        )
-        result = get_equity_risk_metrics("300750.SZ", window="1年")
-        assert "宁德时代" in result
-        assert "0.8767" in result
-        assert "300750.SZ" in result
-        # Verify symbol conversion: .SZ stays .SZ
-        call_params = self.mock.call.call_args[0][2]
-        assert "300750.SZ" in call_params["question"]
-
-    def test_risk_metrics_ss_to_sh(self):
-        self._mock_with_fixture(
-            "risk_metrics.raw.json", "stock_data", "get_risk_metrics"
-        )
-        get_equity_risk_metrics("600519.SS")
-        call_params = self.mock.call.call_args[0][2]
-        # .SS should be converted to .SH in the question
-        assert "600519.SH" in call_params["question"]
+    def test_risk_metrics_unavailable_without_calling_wind(self):
+        with pytest.raises(WindNotConfiguredError, match="no risk-metrics tool"):
+            get_equity_risk_metrics("600519.SS", window="1年")
+        self.mock.call.assert_not_called()
 
     def test_index_snapshot_as_of_is_explicitly_latest_only(self):
-        self._mock_with_fixture(
-            "index_snapshot.raw.json", "index_data", "get_index_price_indicators"
-        )
+        self._mock_with_fixture("index_snapshot.raw.json", "get_index_price_indicators")
         result = get_index_snapshot("000300.SH", as_of="2024-01-02")
         assert "Requested as-of: 2024-01-02; Wind endpoint returned latest" in result
         assert result.coverage.as_of != "2024-01-02"
@@ -841,19 +692,14 @@ class TestProviderWithMock:
 
     def test_edb_csv_escapes_commas_and_quotes(self):
         envelope = WindEnvelope(
-            is_error=False,
-            server_type="economic_data",
-            tool_name="natural_language_get_edb_data",
+            tool_name="economic_get_indicator_series",
             data={
-                "data": {
-                    "data": [{
-                        "meta": {"code": "M0001395", "name": 'GDP, "seasonally adjusted"'},
-                        "date": ["20241231"],
-                        "value": [1.0],
-                    }]
-                }
+                "metrics": [{
+                    "meta": {"code": "M0001395", "name": 'GDP, "seasonally adjusted"'},
+                    "date": ["20241231"],
+                    "value": [1.0],
+                }]
             },
-            cli_meta={"completeness": "unknown", "tables": [], "warnings": []},
         )
         self.mock.call.return_value = envelope
         result = get_macro_series("M0001395", "2024-01-01", "2024-12-31")
@@ -872,11 +718,8 @@ class TestProviderWithMock:
     def test_no_data_raises(self):
         """Empty tables should raise NoMarketDataError."""
         empty_envelope = WindEnvelope(
-            is_error=False,
-            server_type="index_data",
             tool_name="get_index_price_indicators",
             data={"data": {"columns": ["a"], "rows": [], "unit": {}}, "error": None},
-            cli_meta={"completeness": "unknown", "tables": [], "warnings": []},
         )
         self.mock.call.return_value = empty_envelope
         from tradingagents.dataflows.errors import NoMarketDataError
@@ -916,7 +759,3 @@ class TestLiveSmoke:
     def test_live_edb_search(self):
         result = search_macro_series("中国CPI")
         assert "M" in result  # EDB codes start with M
-
-    def test_live_risk_metrics(self):
-        result = get_equity_risk_metrics("600519.SS", window="1年")
-        assert "600519.SH" in result
