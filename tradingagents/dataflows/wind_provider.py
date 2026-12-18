@@ -1,12 +1,13 @@
 """Wind AIFin Market data provider.
 
-Wraps the official ``wind-mcp-skill`` CLI (pinned 2.0.4) as a transport and
-exposes source-neutral capabilities for A-share indices, China macro EDB series,
-and equity risk metrics.
+Wraps the official ``wind-mcp-skill`` CLI (4.x only, validated against 4.0.0)
+as a transport and exposes source-neutral capabilities for A-share indices and
+China macro EDB series.
 
 Design rules (see docs/integrations/wind.md):
-- The transport calls the CLI via subprocess with ``@file`` params; it never
-  re-implements the CLI's routing/validation/error classification.
+- The transport runs ``cli.mjs call <toolName> '<params JSON>'`` via subprocess
+  (argv list, no shell); it never re-implements the CLI's validation or error
+  classification. Tool names are fixed; the provider never runs ``search``.
 - Only one Wind request is in flight at a time (Wind default concurrency is
   serial; the bundle-level parallelism must not propagate to Wind).
 - ``null``/``INVALID`` means missing, never zero.
@@ -17,7 +18,6 @@ Design rules (see docs/integrations/wind.md):
 
 from __future__ import annotations
 
-import contextlib
 import csv
 import io
 import json
@@ -26,7 +26,6 @@ import math
 import os
 import re
 import subprocess
-import tempfile
 import threading
 from dataclasses import dataclass
 from datetime import date
@@ -35,7 +34,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from tradingagents.observability.provenance import capture_vendor_raw
 
-from .coverage import CoveredText, PriceSeriesCoverageV1, SourceCoverageV1
+from .coverage import CoveredText, SourceCoverageV1
 from .errors import (
     NoMarketDataError,
     VendorNotConfiguredError,
@@ -49,7 +48,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 WIND_VENDOR = "wind"
-SKILL_VERSION = "2.0.4"
+SKILL_VERSION = "4.0.0"
 
 # Default serial concurrency (Wind requirement).
 DEFAULT_MAX_CONCURRENCY = 1
@@ -64,13 +63,23 @@ _DEFAULT_CLI_GLOB = str(
 
 
 def _resolve_cli_path() -> str:
-    """Find the wind-mcp-skill CLI, resolving symlinks to the real path."""
+    """Find the wind-mcp-skill 4.x CLI, resolving symlinks to the real path."""
     raw = os.getenv("WIND_CLI_PATH", _DEFAULT_CLI_GLOB)
     resolved = os.path.realpath(raw)
     if not os.path.isfile(resolved):
         raise WindNotConfiguredError(
             f"wind-mcp-skill CLI not found at {raw} (resolved: {resolved}). "
             "Install wind-mcp-skill or set WIND_CLI_PATH."
+        )
+    # The skill declares its version in scripts/mcp.mjs. Older majors use an
+    # incompatible call contract (server_type routing), so reject them here.
+    mcp = Path(resolved).with_name("mcp.mjs")
+    text = mcp.read_text(encoding="utf-8") if mcp.is_file() else ""
+    match = re.search(r"SKILL_VERSION = '(\d+)\.", text)
+    if not match or match.group(1) != SKILL_VERSION.split(".")[0]:
+        raise WindNotConfiguredError(
+            f"wind-mcp-skill at {resolved} is not version 4.x "
+            f"(validated: {SKILL_VERSION}). Update the skill."
         )
     return resolved
 
@@ -97,20 +106,12 @@ class WindAuthError(WindError):
     """API key invalid or expired — manual recovery, no short retry."""
 
 
-class WindQuotaError(WindError):
-    """Daily quota exhausted or balance insufficient — manual/quota recovery."""
-
-
 class WindRateLimitError(WindError, VendorRateLimitError):
     """QPS or concurrency limit — short cooldown, retry allowed."""
 
 
 class WindNetworkError(WindError):
     """Temporary network/backend unavailability — bounded retry."""
-
-
-class WindNoResultsError(WindError):
-    """Tool succeeded but returned no matching data — not a transient error."""
 
 
 class WindParamError(WindError):
@@ -126,13 +127,9 @@ class WindParamError(WindError):
 class WindEnvelope:
     """Normalised result from one Wind CLI call."""
 
-    is_error: bool
-    server_type: str
     tool_name: str
-    data: Any  # parsed inner JSON (the value of content[0].text)
-    cli_meta: dict
+    data: Any  # parsed CLI stdout (Wind's tool result text), JSON when possible
     warnings: tuple[str, ...] = ()
-    completeness: str = "unknown"
 
     @property
     def has_data(self) -> bool:
@@ -179,16 +176,14 @@ class WindEdbSeries:
 
 @runtime_checkable
 class WindTransport(Protocol):
-    def call(
-        self, server_type: str, tool_name: str, params: dict[str, Any]
-    ) -> WindEnvelope: ...
+    def call(self, tool_name: str, params: dict[str, Any]) -> WindEnvelope: ...
 
 
 class WindCliTransport:
-    """Call wind-mcp-skill CLI via subprocess with @file params.
+    """Call wind-mcp-skill 4.x CLI via subprocess.
 
-    - Resolves symlinks (cli.mjs IS_MAIN bug).
-    - Uses @tempfile for params to avoid shell quote mangling.
+    - Resolves symlinks (cli.mjs IS_MAIN check compares real paths).
+    - Passes params as one JSON argv item (no shell, so no quote mangling).
     - Serialises all calls through a semaphore (default 1).
     - Passes WIND_API_KEY via env (never argv).
     """
@@ -211,30 +206,12 @@ class WindCliTransport:
         self._timeout = timeout
         self._sem = threading.BoundedSemaphore(max_concurrency)
 
-    def call(
-        self, server_type: str, tool_name: str, params: dict[str, Any]
-    ) -> WindEnvelope:
+    def call(self, tool_name: str, params: dict[str, Any]) -> WindEnvelope:
         with self._sem:
-            return self._do_call(server_type, tool_name, params)
+            return self._do_call(tool_name, params)
 
-    def _do_call(
-        self, server_type: str, tool_name: str, params: dict[str, Any]
-    ) -> WindEnvelope:
-        # Write params to a temp file and pass @path to avoid shell quoting.
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".json", delete=False, encoding="utf-8"
-        ) as f:
-            json.dump(params, f, ensure_ascii=False)
-            param_path = f.name
-
-        argv = [
-            "node",
-            self._cli_path,
-            "call",
-            server_type,
-            tool_name,
-            f"@{param_path}",
-        ]
+    def _do_call(self, tool_name: str, params: dict[str, Any]) -> WindEnvelope:
+        argv = ["node", self._cli_path, "call", tool_name, json.dumps(params)]
         env = {**os.environ, "WIND_API_KEY": self._api_key}
 
         try:
@@ -251,39 +228,29 @@ class WindCliTransport:
             )
         except subprocess.TimeoutExpired as exc:
             raise WindNetworkError(
-                "NETWORK_ERROR",
-                f"Wind CLI timed out after {self._timeout}s "
-                f"({server_type}.{tool_name})",
+                "TIMEOUT", f"Wind CLI timed out after {self._timeout}s ({tool_name})"
             ) from exc
         except OSError as exc:
             raise WindNetworkError(
                 "NETWORK_ERROR", f"Failed to spawn Wind CLI: {exc}"
             ) from exc
-        finally:
-            with contextlib.suppress(OSError):
-                os.unlink(param_path)
 
         stdout = proc.stdout or ""
         stderr = proc.stderr or ""
 
         if stderr.strip():
-            logger.debug(
-                "Wind CLI stderr for %s.%s: %s",
-                server_type,
-                tool_name,
-                stderr[:500],
-            )
+            logger.debug("Wind CLI stderr for %s: %s", tool_name, stderr[:500])
         if proc.returncode != 0:
-            raise _classify_cli_error(stdout, stderr, server_type, tool_name)
+            raise _classify_cli_error(stdout, stderr, tool_name)
 
         if not stdout.strip():
             raise WindNetworkError(
                 "NETWORK_ERROR",
-                f"Wind CLI produced no output (exit 0) for {server_type}.{tool_name}. "
+                f"Wind CLI produced no output (exit 0) for {tool_name}. "
                 "This may indicate a symlink/IS_MAIN issue or CLI crash.",
             )
 
-        return _parse_envelope(stdout, server_type, tool_name)
+        return _parse_envelope(stdout, tool_name)
 
 _transport_lock = threading.Lock()
 _transport: WindTransport | None = None
@@ -331,21 +298,18 @@ def set_transport(transport: WindTransport | None) -> None:
 
 
 def wind_requirement_available() -> bool:
-    """Whether the capability catalog may expose the Wind card on this machine."""
-    try:
-        _check_wind_enabled()
-        _resolve_cli_path()
-    except (WindNotConfiguredError, OSError):
-        return False
-    return True
+    """Whether the capability catalog may expose the Wind card on this machine.
+
+    The card serves equity risk metrics, which wind-mcp-skill 4.x no longer offers, so it stays
+    hidden until a verified replacement tool exists.
+    """
+    return False
 
 
-def _call_wind(
-    server_type: str, tool_name: str, params: dict[str, Any]
-) -> WindEnvelope:
+def _call_wind(tool_name: str, params: dict[str, Any]) -> WindEnvelope:
     """Convenience wrapper that checks the feature flag and uses the singleton transport."""
     _check_wind_enabled()
-    return get_transport().call(server_type, tool_name, params)
+    return get_transport().call(tool_name, params)
 
 
 # ---------------------------------------------------------------------------
@@ -528,7 +492,7 @@ def _extract_edb_series(data: Any) -> list[WindEdbSeries]:
         if not isinstance(item, dict):
             logger.warning("Skipping non-dict EDB item: %s", type(item).__name__)
             continue
-        # 2.0.4 search returns flat metadata; query returns {meta,date,value}.
+        # 4.0.0 search returns flat metadata; series returns {meta,date,value}.
         # Older persisted fixture payloads remain readable.
         meta = item.get("meta") or (item if "code" in item else {})
         if not isinstance(meta, dict):
@@ -561,130 +525,83 @@ def _extract_edb_series(data: Any) -> list[WindEdbSeries]:
     return series_list
 
 
-def _parse_envelope(stdout: str, server_type: str, tool_name: str) -> WindEnvelope:
-    """Parse the CLI JSON envelope and extract inner data."""
+def _parse_envelope(stdout: str, tool_name: str) -> WindEnvelope:
+    """Parse CLI stdout: Wind's tool result text, or a flat ``ok: false`` error."""
     try:
-        envelope = json.loads(stdout)
-    except json.JSONDecodeError as exc:
-        raise WindNetworkError(
-            "NETWORK_ERROR", f"Wind CLI returned non-JSON output: {stdout[:300]}"
-        ) from exc
+        inner_data: Any = json.loads(stdout)
+    except json.JSONDecodeError:
+        inner_data = stdout.strip()  # plain-text result, e.g. "no data found"
 
-    # Error envelope from CLI
-    if envelope.get("ok") is False:
-        err = envelope.get("error") or envelope
-        code = str(err.get("code", "UNKNOWN"))
-        msg = err.get("message", str(err.get("details", "")))
-        raise _classify_wind_code(code, msg, err.get("details", {}))
+    if isinstance(inner_data, dict) and inner_data.get("ok") is False:
+        raise _classify_flat_error(inner_data)
 
-    cli_meta = envelope.get("cli_meta", {})
-    is_error = bool(envelope.get("isError", False))
-
-    # Extract inner JSON from content[0].text
-    inner_data: Any = None
     warnings: list[str] = []
-    content = envelope.get("content", [])
-    if content and isinstance(content, list):
-        text = content[0].get("text", "") if isinstance(content[0], dict) else ""
-        if text:
-            try:
-                inner_data = json.loads(text)
-            except json.JSONDecodeError:
-                inner_data = text  # plain text response
-            if isinstance(inner_data, dict) and inner_data.get("error"):
-                # Backend returned an error alongside data
-                err_obj = inner_data["error"]
-                if err_obj and err_obj.get("code") not in (None, 0):
-                    warnings.append(
-                        f"backend_error: {err_obj.get('code')} {err_obj.get('message', '')}"
-                    )
-
-    # Check for inner business-level errors
     if isinstance(inner_data, dict):
         inner_err = inner_data.get("error")
-        if inner_err and isinstance(inner_err, dict):
+        if isinstance(inner_err, dict) and inner_err.get("code") not in (None, 0):
             code = inner_err.get("code")
-            if code and code != 0 and not inner_data.get("data"):
-                raise _classify_wind_code(
-                    str(code), inner_err.get("message", ""), inner_err
-                )
+            if not inner_data.get("data"):
+                raise _classify_wind_code(str(code), inner_err.get("message", ""), inner_err)
+            warnings.append(f"backend_error: {code} {inner_err.get('message', '')}")
 
-    return WindEnvelope(
-        is_error=is_error,
-        server_type=server_type,
-        tool_name=tool_name,
-        data=inner_data,
-        cli_meta=cli_meta,
-        warnings=tuple(warnings),
-        completeness=cli_meta.get("completeness", "unknown"),
-    )
+    return WindEnvelope(tool_name=tool_name, data=inner_data, warnings=tuple(warnings))
 
 
 # ---------------------------------------------------------------------------
 # Error classification
 # ---------------------------------------------------------------------------
 
-# Mapping of Wind CLI error codes to exception classes.
-_CODE_MAP: dict[str, type[WindError]] = {
+# Mapping of wind-mcp-skill 4.x CLI error codes to exception classes.
+# TOOL_ERROR / SERVICE_ERROR are refined by their HTTP-style ``status``.
+_CODE_MAP: dict[str, type[Exception]] = {
     "AUTH_ERROR": WindAuthError,
-    "BALANCE_ERROR": WindQuotaError,
-    "DAILY_LIMIT_ERROR": WindQuotaError,
-    "RATE_LIMIT_ERROR": WindRateLimitError,
-    "CONCURRENCY_LIMIT_ERROR": WindRateLimitError,
+    "PERMISSION_DENIED": WindAuthError,
+    "SERVICE_ERROR": WindNetworkError,
     "NETWORK_ERROR": WindNetworkError,
-    "TEMPORARILY_UNAVAILABLE": WindNetworkError,
-    "NO_RESULTS": WindNoResultsError,
-    "MARKET_TARGET_NOT_FOUND": WindNoResultsError,
-    "EDB_INDICATOR_NOT_FOUND": WindNoResultsError,
-    "ROUTE_ERROR": WindParamError,
+    "TIMEOUT": WindNetworkError,
+    "TOOL_ERROR": WindParamError,
     "USAGE_ERROR": WindParamError,
-    "INVALID_PARAMS_JSON": WindParamError,
-    "PARAMS_FILE_ERROR": WindParamError,
-    "PARAM_TYPE_ERROR": WindParamError,
-    "PARAM_VALIDATION_ERROR": WindParamError,
-    "PERIOD_PARSE_ERROR": WindParamError,
+    "LEGACY_USAGE": WindParamError,
     "SETUP_ERROR": WindNotConfiguredError,
-    "TOOL_RUNTIME_ERROR": WindNetworkError,
-    # Defensive classification for a CLI/backend that surfaces HTTP status
-    # codes instead of the documented symbolic error codes.
-    "401": WindAuthError,
-    "403": WindAuthError,
-    "429": WindRateLimitError,
-    "500": WindNetworkError,
-    "502": WindNetworkError,
-    "503": WindNetworkError,
-    "504": WindNetworkError,
+    "NODE_TOO_OLD": WindNotConfiguredError,
 }
 
 
 def _classify_wind_code(
     code: str, message: str, details: dict | None = None
-) -> WindError:
+) -> Exception:
     exc_cls = _CODE_MAP.get(code, WindError)
+    if not issubclass(exc_cls, WindError):  # WindNotConfiguredError takes one message
+        return exc_cls(f"[{code}] {message}")
     return exc_cls(code, message, details=details)
 
 
-def _classify_cli_error(
-    stdout: str, stderr: str, server_type: str, tool_name: str
-) -> WindError:
+def _classify_flat_error(err: dict) -> Exception:
+    """Classify the CLI's one-line ``{"ok": false, "code", "message", "status"}``."""
+    code = str(err.get("code", "UNKNOWN"))
+    message = str(err.get("message", ""))
+    status = err.get("status")
+    details = {"status": status} if status is not None else {}
+    if status == 429:
+        return WindRateLimitError(code, message, details=details)
+    if isinstance(status, int) and status >= 500:
+        return WindNetworkError(code, message, details=details)
+    return _classify_wind_code(code, message, details)
+
+
+def _classify_cli_error(stdout: str, stderr: str, tool_name: str) -> Exception:
     """Classify a non-zero CLI exit into a typed WindError."""
     raw = stdout.strip() or stderr.strip()
     if not raw:
         return WindNetworkError(
-            "NETWORK_ERROR",
-            f"Wind CLI exited with no output ({server_type}.{tool_name})",
+            "NETWORK_ERROR", f"Wind CLI exited with no output ({tool_name})"
         )
     try:
         envelope = json.loads(raw)
-        if envelope.get("ok") is False:
-            err = envelope.get("error") or envelope
-            return _classify_wind_code(
-                str(err.get("code", "UNKNOWN")),
-                err.get("message", err.get("agent_action", raw[:300])),
-                err.get("details"),
-            )
     except json.JSONDecodeError:
-        pass
+        return WindError("UNKNOWN", raw[:500])
+    if isinstance(envelope, dict) and envelope.get("ok") is False:
+        return _classify_flat_error(envelope)
     return WindError("UNKNOWN", raw[:500])
 
 
@@ -871,115 +788,16 @@ def get_stock_adjusted_price_history(
     start_date: str,
     end_date: str,
 ) -> str:
-    """Retrieve explicitly forward-adjusted daily A-share OHLCV from Wind."""
-    start = date.fromisoformat(start_date)
-    end = date.fromisoformat(end_date)
-    if start > end:
-        raise ValueError("start_date cannot be after end_date")
-    windcode = to_wind_symbol(symbol)
-    params = {
-        "windcode": windcode,
-        "begin_date": start_date,
-        "end_date": end_date,
-        "period": "1d",
-        "aftype": "0",
-        "afdate": end_date,
-        "issusp": "0",
-    }
-    envelope = _call_wind("stock_data", "get_stock_kline", params)
-    tables = _extract_tables(envelope.data)
-    if not tables or tables[0].is_empty:
-        raise NoMarketDataError(
-            symbol,
-            canonical=windcode,
-            detail="Wind returned no adjusted stock kline data",
-        )
+    """Forward-adjusted daily A-share OHLCV — not available from wind-mcp-skill 4.x.
 
-    table = tables[0]
-    date_column = next(
-        (
-            column
-            for column in table.columns
-            if str(column).strip().upper() in {"TIME", "DATE", "TRADE_DATE", "日期"}
-        ),
-        None,
+    The 2.x ``get_stock_kline`` tool (explicit ``aftype``/``afdate``) is gone in
+    4.0.0, and no 4.x tool states a verified qfq basis for a date window.
+    """
+    _check_wind_enabled()
+    raise WindNotConfiguredError(
+        f"wind-mcp-skill {SKILL_VERSION} has no verified forward-adjusted "
+        f"stock kline tool ({symbol} {start_date}..{end_date})."
     )
-    if date_column is None:
-        raise WindParamError(
-            "INVALID_PAYLOAD",
-            "Wind stock kline response has no date column",
-        )
-    valid_rows = []
-    valid_dates = []
-    date_index = table.columns.index(date_column)
-    for row in table.rows:
-        value = str(row[date_index])[:10]
-        try:
-            parsed = date.fromisoformat(value)
-        except ValueError:
-            continue
-        if start <= parsed <= end:
-            valid_rows.append(row)
-            valid_dates.append(parsed.isoformat())
-    if not valid_dates:
-        raise NoMarketDataError(
-            symbol,
-            canonical=windcode,
-            detail=f"no adjusted rows inside {start_date}..{end_date}",
-        )
-    table = WindTable(
-        columns=table.columns,
-        rows=tuple(valid_rows),
-        column_types=table.column_types,
-        column_units=table.column_units,
-    )
-
-    actual_start = min(valid_dates)
-    actual_end = max(valid_dates)
-    exact_boundaries = actual_start == start_date and actual_end == end_date
-    coverage = PriceSeriesCoverageV1(
-        capability="adjusted_price_history",
-        source_id="wind.stock_kline_qfq_daily",
-        requested_start=start_date,
-        requested_end=end_date,
-        actual_start=actual_start,
-        actual_end=actual_end,
-        item_count=len(valid_dates),
-        completeness="complete" if exact_boundaries else "unknown",
-        sources=(WIND_VENDOR, "wind.stock_kline_qfq_daily"),
-        degradations=(
-            () if exact_boundaries else ("trading_calendar_boundaries_not_proven",)
-        ),
-        as_of=end_date,
-        price_basis="qfq",
-        adjustment_source=f"wind.stock_data.get_stock_kline(aftype=0,afdate={end_date})",
-        adjustment_verified=True,
-        granularity="daily",
-    )
-    capture_vendor_raw(
-        {"table": table.row_dicts(), "params": params},
-        metadata={
-            "provider": WIND_VENDOR,
-            "dataset": "adjusted_price_history",
-            "symbol": symbol,
-            "price_basis": "qfq",
-            "adjustment_anchor": end_date,
-        },
-    )
-    text = "\n".join(
-        [
-            f"# Adjusted stock data for {symbol} ({windcode}) from {start_date} to {end_date}",
-            f"# Source: wind (stock_data.get_stock_kline, skill {SKILL_VERSION})",
-            "# Price basis: qfq",
-            f"# Adjustment source: wind.stock_data.get_stock_kline(aftype=0,afdate={end_date})",
-            "# This series is for historical returns, trend, and indicators; do not use it as an executable current-price quote.",
-            "",
-            _table_to_csv(table),
-        ]
-    )
-    if envelope.warnings:
-        text += "\n# Warnings: " + "; ".join(envelope.warnings)
-    return CoveredText(text, coverage)
 
 
 # ---------------------------------------------------------------------------
@@ -990,11 +808,7 @@ def get_stock_adjusted_price_history(
 def get_index_snapshot(index: str, as_of: str | None = None) -> str:
     """Current-trading-day snapshot for an index (latest price, OHLC, volume)."""
     windcode = resolve_index_code(index)
-    envelope = _call_wind(
-        "index_data",
-        "get_index_price_indicators",
-        {"windcode": windcode},
-    )
+    envelope = _call_wind("get_index_price_indicators", {"windcode": windcode})
     tables = _extract_tables(envelope.data)
     if not tables or tables[0].is_empty:
         raise NoMarketDataError(index, canonical=windcode, detail="Wind returned no index snapshot")
@@ -1010,7 +824,7 @@ def get_index_snapshot(index: str, as_of: str | None = None) -> str:
         "index_snapshot",
         "get_index_price_indicators",
         item_count=len(table.rows),
-        completeness="unknown" if envelope.completeness != "complete" else "complete",
+        completeness="unknown",
         degradations=degradations,
     )
     latest_note = (
@@ -1021,7 +835,7 @@ def get_index_snapshot(index: str, as_of: str | None = None) -> str:
     text = "\n".join(
         [
             f"# Index snapshot for {index} ({windcode})",
-            f"# Source: wind (index_data.get_index_price_indicators, skill {SKILL_VERSION})",
+            f"# Source: wind (get_index_price_indicators, skill {SKILL_VERSION})",
             f"# Retrieved: {_today()}",
         ]
         + ([latest_note] if latest_note else [])
@@ -1046,7 +860,7 @@ def get_index_history(
         "end_date": end_date,
         "period": period,
     }
-    envelope = _call_wind("index_data", "get_index_kline", params)
+    envelope = _call_wind("get_index_kline", params)
     tables = _extract_tables(envelope.data)
     if not tables or tables[0].is_empty:
         raise NoMarketDataError(
@@ -1080,7 +894,7 @@ def get_index_history(
     text = "\n".join(
         [
             f"# Index history for {index} ({windcode}) {start_date} to {end_date}",
-            f"# Source: wind (index_data.get_index_kline, skill {SKILL_VERSION})",
+            f"# Source: wind (get_index_kline, skill {SKILL_VERSION})",
             f"# Period: {period}",
             "",
             _table_to_csv(table),
@@ -1093,9 +907,7 @@ def get_index_profile(index: str) -> str:
     """Static profile for an index (publisher, base date, constituent count)."""
     windcode = resolve_index_code(index)
     question = f"查询{windcode}指数的基本信息，包括发布机构、基日和成份股数量"
-    envelope = _call_wind(
-        "index_data", "get_index_basicinfo", {"question": question}
-    )
+    envelope = _call_wind("get_index_basicinfo", {"question": question})
     tables = _extract_tables(envelope.data)
     if not tables or tables[0].is_empty:
         raise NoMarketDataError(index, canonical=windcode, detail="Wind returned no index profile")
@@ -1115,7 +927,7 @@ def get_index_profile(index: str) -> str:
     text = "\n".join(
         [
             f"# Index profile for {index} ({windcode})",
-            f"# Source: wind (index_data.get_index_basicinfo, skill {SKILL_VERSION})",
+            f"# Source: wind (get_index_basicinfo, skill {SKILL_VERSION})",
             f"# Retrieved: {_today()}",
             "",
             _table_to_csv(table),
@@ -1128,9 +940,7 @@ def get_index_fundamentals(index: str, as_of: str | None = None) -> str:
     """Valuation fundamentals for an index (PE, PB, dividend yield)."""
     windcode = resolve_index_code(index)
     question = f"查询{windcode}指数最新的PE、PB和股息率"
-    envelope = _call_wind(
-        "index_data", "get_index_fundamentals", {"question": question}
-    )
+    envelope = _call_wind("get_index_fundamentals", {"question": question})
     tables = _extract_tables(envelope.data)
     if not tables or tables[0].is_empty:
         raise NoMarketDataError(
@@ -1159,7 +969,7 @@ def get_index_fundamentals(index: str, as_of: str | None = None) -> str:
     text = "\n".join(
         [
             f"# Index fundamentals for {index} ({windcode})",
-            f"# Source: wind (index_data.get_index_fundamentals, skill {SKILL_VERSION})",
+            f"# Source: wind (get_index_fundamentals, skill {SKILL_VERSION})",
             f"# Retrieved: {_today()}",
         ]
         + ([latest_note] if latest_note else [])
@@ -1197,11 +1007,7 @@ def search_macro_series(query: str) -> str:
     The caller should review and add codes to the allowlist before using fetch in
     production.
     """
-    envelope = _call_wind(
-        "economic_data",
-        "search_economic_indicator",
-        {"question": query},
-    )
+    envelope = _call_wind("economic_search_indicator", {"question": query})
     series_list = _extract_edb_series(envelope.data)
     if not series_list:
         raise NoMarketDataError(query, detail=f"No EDB indicators found for query: {query}")
@@ -1221,7 +1027,7 @@ def search_macro_series(query: str) -> str:
     text = "\n".join(
         [
             f"# EDB search results for: {query}",
-            f"# Source: wind (economic_data.search_economic_indicator, skill {SKILL_VERSION})",
+            f"# Source: wind (economic_search_indicator, skill {SKILL_VERSION})",
             f"# Retrieved: {_today()}",
             f"# {len(series_list)} indicator(s) found. Review codes before using in production fetch.",
             "",
@@ -1230,7 +1036,7 @@ def search_macro_series(query: str) -> str:
     )
     coverage = _make_coverage(
         "macro_series_search",
-        "search_economic_indicator",
+        "economic_search_indicator",
         item_count=len(series_list),
         completeness="unknown",
     )
@@ -1263,13 +1069,8 @@ def get_macro_series(
         )
 
     envelope = _call_wind(
-        "economic_data",
-        "query_economic_indicator_data",
-        {
-            "question": ",".join(codes),
-            "beginDate": start_date,
-            "endDate": end_date,
-        },
+        "economic_get_indicator_series",
+        {"metricCodes": codes, "startDate": start_date, "endDate": end_date},
     )
     series_list = _extract_edb_series(envelope.data)
     if not series_list:
@@ -1297,7 +1098,7 @@ def get_macro_series(
     text = "\n".join(
         [
             f"# EDB series: {series_ids}",
-            f"# Source: wind (economic_data.query_economic_indicator_data, skill {SKILL_VERSION})",
+            f"# Source: wind (economic_get_indicator_series, skill {SKILL_VERSION})",
             f"# Window: {start_date} to {end_date}",
             f"# Retrieved: {_today()}",
             f"# {total_obs} observation(s) across {len(series_list)} series",
@@ -1307,7 +1108,7 @@ def get_macro_series(
     )
     coverage = _make_coverage(
         "macro_series",
-        "query_economic_indicator_data",
+        "economic_get_indicator_series",
         item_count=total_obs,
         requested_start=start_date,
         requested_end=end_date,
@@ -1327,50 +1128,15 @@ def get_equity_risk_metrics(
     fields: str | None = None,
     benchmark: str | None = None,
 ) -> str:
-    """Quantitative risk metrics for an A-share stock (Beta, volatility, drawdown).
+    """Quantitative risk metrics — not available from wind-mcp-skill 4.x.
 
-    ``window`` is a human-readable window (e.g. '1y', '6m', '3y') used to build
-    the natural-language question for Wind. ``fields`` is a comma-separated list
-    of desired metrics; defaults to Beta, annualised volatility, max drawdown.
+    The 2.x ``get_risk_metrics`` tool is gone in 4.0.0 and no 4.x tool returns
+    Beta / volatility / Sharpe (``analytics_data`` is never selected
+    automatically). Raising the not-configured error keeps the capability
+    gateway's existing graceful degradation.
     """
-    windcode = to_wind_symbol(symbol)
-    field_list = fields or "Beta、年化波动率、最大回撤、夏普比率"
-    bench = f"，相对{benchmark}" if benchmark else ""
-    question = f"查询{windcode}过去{window}的{field_list}{bench}"
-
-    envelope = _call_wind(
-        "stock_data", "get_risk_metrics", {"question": question}
+    _check_wind_enabled()
+    raise WindNotConfiguredError(
+        f"wind-mcp-skill {SKILL_VERSION} has no risk-metrics tool "
+        f"(requested {to_wind_symbol(symbol)}, window {window})."
     )
-    tables = _extract_tables(envelope.data)
-    if not tables or tables[0].is_empty:
-        raise NoMarketDataError(
-            symbol, canonical=windcode, detail="Wind returned no risk metrics"
-        )
-
-    table = tables[0]
-    capture_vendor_raw(
-        {"table": table.row_dicts(), "question": question},
-        metadata={
-            "provider": WIND_VENDOR,
-            "dataset": "risk_metrics",
-            "symbol": symbol,
-        },
-    )
-
-    coverage = _make_coverage(
-        "equity_risk_metrics",
-        "get_risk_metrics",
-        item_count=len(table.rows),
-        completeness="unknown",
-    )
-    text = "\n".join(
-        [
-            f"# Equity risk metrics for {symbol} ({windcode})",
-            f"# Source: wind (stock_data.get_risk_metrics, skill {SKILL_VERSION})",
-            f"# Window: {window}",
-            f"# Retrieved: {_today()}",
-            "",
-            _table_to_csv(table),
-        ]
-    )
-    return CoveredText(text, coverage)

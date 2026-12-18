@@ -168,8 +168,8 @@ references and renders numbers. [V9 semantics](../contracts/research-record.md#i
 how references keep their meaning across stages and how failed drafts are repaired. News questions use
 `search_requests` on the dual-search path. Structured capability cards are short, role-filtered and
 routed to a-stock-data-aligned adapters. The
-requestable set now also includes bounded valuation history, today's THS northbound aggregate and Wind
-risk metrics when the local CLI is configured; financial-detail and peer-context stay prefetch-only. Each
+requestable set now also includes bounded valuation history and today's THS northbound aggregate; the Wind risk-metrics card is
+hidden until wind-mcp-skill 4.x offers a risk-metrics tool; financial-detail and peer-context stay prefetch-only. Each
 supplement round runs capability calls before web questions with separate budgets; capability work still
 runs when web search is disabled. At most three rounds apply; new gaps from reanalysis consume remaining
 rounds instead of resetting the budget. Changed evidence requires affected roles to reanalyse.

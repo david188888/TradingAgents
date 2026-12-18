@@ -1,0 +1,24 @@
+{
+  "metrics": [
+    {
+      "meta": {
+        "code": "M0001395",
+        "name": "中国:GDP:现价",
+        "unit": "亿元",
+        "source": "国家统计局",
+        "magnitude": "亿",
+        "currency": "人民币",
+        "updateDate": "20261027",
+        "beginDate": "19521231",
+        "endDate": "20251231",
+        "freq": "年"
+      },
+      "date": [
+        "20251231"
+      ],
+      "value": [
+        1401879.174628
+      ]
+    }
+  ]
+}
