@@ -1,5 +1,9 @@
 # A/B Matrix Preflight Implementation Plan
 
+> Status: Historical (2026-11-25). Paths below predate the 2026-12-18 move: runners now live in
+> `experiments/course_study/runners/` and the manifest in `experiments/course_study/manifest.draft.json`.
+> Current entry: [course study](../README.md). **Do not use this document as evidence of current implementation behavior.**
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Verify the formal A/B matrix and archived market evidence offline before implementing any dispatch.

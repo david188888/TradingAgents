@@ -35,7 +35,7 @@ def setup(tmp_path, monkeypatch):
     if not capture:
         pytest.skip('local held-out source archives not configured (not published in Git)')
     archive = Path(capture)
-    draft = json.loads((CODE_ROOT / 'experiments/manifest.draft.json').read_bytes())
+    draft = json.loads((CODE_ROOT / 'experiments/course_study/manifest.draft.json').read_bytes())
     manifest = prepare_manifest(draft, archive, '2026-12-01')
     def deny(*_args, **_kwargs):
         pytest.fail('course batch test must not open a network socket')
