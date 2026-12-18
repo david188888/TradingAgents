@@ -603,17 +603,25 @@ def test_jev_verification_is_skipped_unless_enabled(tmp_path):
     assert ('challenge', 'main') in caller.stages
 
 
+def install_study_gate(journal):
+    """Product runs freeze no gate; a study freezes the (empty) qualification registry."""
+    from tradingagents.research.jev_gate import PROTOCOL
+    return journal.state['identity'].setdefault(
+        'jev_gate', {'version': 'qualified-v1', 'protocol': PROTOCOL, 'profiles': [], 'study_digest': None})
+
+
 def qualify_fixture(journal):
     from dataclasses import asdict
 
     from tradingagents.research.jev_gate import Qualification
-    gate = journal.state['identity']['jev_gate']
+    gate = install_study_gate(journal)
     gate['profiles'] = [asdict(Qualification('typesafe/jev-1.14', 'TypeSafe',
         journal.state['identity']['insight_context_policy'], 126, gate['protocol'], 0.9, 0.7, 'fixture-only'))]
 
 
-def test_unqualified_snapshot_is_scored_but_reviewed(tmp_path):
+def test_study_gate_reviews_an_unqualified_snapshot(tmp_path):
     _, journal, _ = setup(tmp_path)
+    install_study_gate(journal)
     journal.state['identity']['jev_verification_enabled'] = True
     caller = JevCaller({'evidence_sufficient': 1, 'reasoning_sound': 1})
     report = jev_report(journal, caller)
@@ -778,9 +786,9 @@ def test_locked_study_rejects_different_actual_snapshot(tmp_path):
     assert ('challenge', 'main') not in caller.stages
 
 
-def test_legacy_checkpoint_keeps_its_existing_gate(tmp_path):
+def test_product_run_without_study_gate_bypasses_on_clear_scores(tmp_path):
     _, journal, _ = setup(tmp_path)
-    journal.state['identity'].pop('jev_gate')
+    assert 'jev_gate' not in journal.state['identity']
     journal.state['identity']['jev_verification_enabled'] = True
     caller = JevCaller({'evidence_sufficient': .9, 'reasoning_sound': .9})
     assert jev_report(journal, caller).reviews[0].status == 'verified'

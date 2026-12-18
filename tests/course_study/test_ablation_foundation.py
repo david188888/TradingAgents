@@ -53,7 +53,8 @@ def test_native_forks_have_exactly_one_upstream_and_publish(tmp_path, monkeypatc
         def call_jev_verification(self, insight_id, state, questions):
             stages.append('jev_verify')
             scores = {key: 0.0 for key in questions if key.startswith('conflict_')}
-            scores.update({'evidence_sufficient': 1, 'reasoning_sound': 1})
+            # Below the product bypass threshold, so C still reaches Challenge.
+            scores.update({'evidence_sufficient': 0.5, 'reasoning_sound': 0.5})
             return scores, {'model': 'offline-jev'}
 
     runner.caller_factory = lambda **_: Caller()

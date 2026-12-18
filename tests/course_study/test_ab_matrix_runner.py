@@ -194,7 +194,8 @@ def test_abc_restarts_after_saved_screen_without_rebilling(tmp_path, monkeypatch
 
             def call_jev_verification(self, insight_id, state, questions):
                 dispatched.append((task, f'jev/{insight_id}'))
-                return {k: float(not k.startswith('conflict_')) for k in questions}, {'model': 'offline-jev'}
+                # Below the product bypass threshold, so the interrupted C still reaches Challenge.
+                return {k: 0.0 if k.startswith('conflict_') else 0.5 for k in questions}, {'model': 'offline-jev'}
 
         runner.caller_factory = lambda **_: SimulatedMeteredCaller(
             OfflineCaller(), ledger, observer.run_id, reserve_fen=5, charge_fen=3)
@@ -376,7 +377,7 @@ def test_course_gate_isolated_from_production_and_routes_saved_forks(tmp_path, m
     course_request = replace(base, effective_config={**base.effective_config, 'challenge_enabled': True,
         'stop_after_initial_insights': False, 'jev_verification_enabled': True,
         'jev_model': COURSE_MODEL, 'jev_candidate_limit': 126, 'jev_fallback_model': None})
-    assert native_identity(course_request)['jev_gate']['profiles'] == []
+    assert 'jev_gate' not in native_identity(course_request)  # product runs freeze no gate
     with pytest.raises(ResearchCheckpointConflict, match='unsupported Jev gate'):
         validate_native_resume(store, c_run_id, course_request)
     with pytest.raises(ValueError, match='fixed course Jev profile'):

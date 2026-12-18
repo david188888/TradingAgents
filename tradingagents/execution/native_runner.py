@@ -94,10 +94,16 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         not archived_only or config['course_author_reply_repair'] != COURSE_AUTHOR_REPLY_REPAIR
     ):
         raise SemanticConfigError('author reply repair requires the versioned closed course policy')
-    gate = (course_study_gate(context, config) if course_jev_study else
-            resumed_gate if resumed_gate is not None else freeze_gate(
-                context, config.get('jev_candidate_limit', MAX_DECISION_CONFLICT_QUESTIONS),
-                config.get('jev_study_profile_sha256')))
+    # Product runs keep the threshold bypass rule; only a study freezes a qualification gate.
+    if course_jev_study:
+        gate = course_study_gate(context, config)
+    elif resumed_gate is not None:
+        gate = resumed_gate
+    elif config.get('jev_study_profile_sha256') is not None:
+        gate = freeze_gate(context, config.get('jev_candidate_limit', MAX_DECISION_CONFLICT_QUESTIONS),
+                           config['jev_study_profile_sha256'])
+    else:
+        gate = None
     return {
         **request.profile_identity(),
         "workflow_version": WORKFLOW_VERSION,
@@ -120,7 +126,7 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "insight_context_policy": context,
         **({"challenge_enabled": False} if request.effective_config.get("challenge_enabled") is False else {}),
         "jev_verification_enabled": request.effective_config.get("jev_verification_enabled", False),
-        "jev_gate": gate,
+        **({"jev_gate": gate} if gate is not None else {}),
         "jev_model": request.effective_config.get("jev_model", "typesafe/jev-1.14"),
         "jev_threshold_clear": request.effective_config.get("jev_threshold_clear", 0.85),
         "jev_threshold_risk": request.effective_config.get("jev_threshold_risk", 0.15),
@@ -179,7 +185,7 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
         identity["insight_context_policy"] = saved_policy
     # Old runs keep their original decision contract; new runs resume the registry frozen at creation.
     if 'jev_gate' not in state['identity']:
-        identity.pop('jev_gate')
+        identity.pop('jev_gate', None)
     if state["identity"] != identity:
         raise ResearchCheckpointConflict("research checkpoint incompatible")
     if "native_seed" in state:
