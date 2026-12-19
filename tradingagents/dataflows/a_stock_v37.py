@@ -212,6 +212,26 @@ def get_a_share_adjust_factors(ticker: str, kind: str = "qfq") -> str:
     return _render("adjust_factors", ticker, "sina", df, note)
 
 
+def _trading_day(value: Any, where: str) -> str:
+    # Comparing raw strings puts 20220112 after 2022-01-14 and picks a future
+    # factor (a-stock-data v3.11.2 #68). Accept only a YYYY-MM-DD prefix or
+    # 8-digit YYYYMMDD, and hand fromisoformat exactly 10 chars so 3.10 and
+    # 3.11+ agree (3.11 also parses forms such as 2024W271).
+    text = str(value).strip()
+    if re.fullmatch(r"[0-9]{8}", text):
+        text = f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    elif re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+        text = text[:10]
+    else:
+        text = ""
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").date().isoformat()
+    except ValueError:
+        raise ValueError(
+            f"{where}的日期无效：{value!r}；只支持 YYYY-MM-DD 开头或 8 位 YYYYMMDD"
+        ) from None
+
+
 def apply_adjust(
     bars: Any,
     factors: list[dict[str, Any]] | tuple[dict[str, Any], ...],
@@ -231,6 +251,8 @@ def apply_adjust(
     a qfq factor is a **divisor** (forward-adjusted = raw ÷ factor) while an hfq
     factor is a **multiplier** (backward-adjusted = raw × factor).  Each bar uses
     the most recent factor whose effective date is not later than the bar.
+    Bar and factor dates must start with ``YYYY-MM-DD`` (a time may follow) or
+    be 8-digit ``YYYYMMDD``; anything else raises naming the bar or factor row.
 
     An empty factor series, a bar older than the whole factor series, or an
     invalid/nonpositive factor all raise instead of returning raw prices under an adjusted
@@ -251,27 +273,27 @@ def apply_adjust(
         if date_col is None:
             raise ValueError(f"DataFrame 需含 date 或 datetime 列，实际列={list(bars.columns)}")
         rows = bars.to_dict("records")
-        for row in rows:
-            row["date"] = str(row[date_col])[:10]
     else:
+        date_col = "date"
         rows = [dict(bar) for bar in bars]
-        for row in rows:
-            if "date" not in row:
-                raise ValueError(f"每根 K 线需含 'date' 键，实际键={sorted(row)}")
-            row["date"] = str(row["date"])[:10]
+    for n, row in enumerate(rows):
+        if date_col not in row:
+            raise ValueError(f"K 线第 {n} 行缺 'date' 键，实际键={sorted(row)}")
+        row["date"] = _trading_day(row[date_col], f"K 线第 {n} 行")
 
     ladder = []
-    for item in factors:
+    for n, item in enumerate(factors):
         factor = float(item["factor"])
         if factor == 0:
             raise ValueError(f"复权因子为 0（{item['date']}），无法换算。")
         if not math.isfinite(factor) or factor < 0:
             raise ValueError(f"复权因子必须为有限正数（{item['date']}）。")
-        ladder.append({**item, "factor": factor})
+        ladder.append({**item, "date": _trading_day(item["date"], f"复权因子第 {n} 条"), "factor": factor})
     ladder.sort(key=lambda item: item["date"])
+    order = sorted(range(len(rows)), key=lambda n: rows[n]["date"])
     adjusted: list[dict[str, Any]] = []
     cursor, current = 0, None
-    for bar in sorted(rows, key=lambda item: item["date"]):
+    for bar in (rows[n] for n in order):
         while cursor < len(ladder) and ladder[cursor]["date"] <= bar["date"]:
             current = ladder[cursor]["factor"]
             cursor += 1
@@ -300,7 +322,6 @@ def apply_adjust(
     # degrade it to a RangeIndex and break downstream time slicing / resampling.
     index = getattr(bars, "index", None)
     if index is not None and not isinstance(index, pd.RangeIndex):
-        order = sorted(range(len(bars)), key=lambda n: str(bars.iloc[n][date_col])[:10])
         result.index = index[order]
         result.index.name = index.name
     return result

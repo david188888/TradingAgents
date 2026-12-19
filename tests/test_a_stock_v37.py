@@ -157,6 +157,28 @@ def test_apply_adjust_refuses_partial_or_empty_factor_series():
         a_stock_v37.apply_adjust(_BARS, _FACTORS, "bad")
 
 
+def test_apply_adjust_compares_eight_digit_dates_as_trading_days():
+    """20220112 sorted after 2022-01-14 as a string and took a future factor (v3.11.2 #68)."""
+    factors = [{"date": "1900-01-01", "factor": 1.0}, {"date": "2022-01-14", "factor": 5.0}]
+    dashed = a_stock_v37.apply_adjust([{"date": "2022-01-12", "close": 5.192}], factors)
+    compact = a_stock_v37.apply_adjust([{"date": "20220112", "close": 5.192}], factors)
+    compact_factors = a_stock_v37.apply_adjust(
+        [{"date": "2022-01-12", "close": 5.192}],
+        [{"date": "19000101", "factor": 1.0}, {"date": "20220114", "factor": 5.0}],
+    )
+
+    assert dashed[0]["close"] == compact[0]["close"] == compact_factors[0]["close"] == 5.192
+    assert compact[0]["date"] == "2022-01-12"
+
+
+@pytest.mark.parametrize("value", ["2024/07/01", "2024-7-1", "20240701.0", "20241301", "2024-02-30"])
+def test_apply_adjust_refuses_unsupported_dates(value):
+    with pytest.raises(ValueError, match="K 线第 0 行的日期无效"):
+        a_stock_v37.apply_adjust([{"date": value, "close": 1.0}], _FACTORS)
+    with pytest.raises(ValueError, match="复权因子第 1 条的日期无效"):
+        a_stock_v37.apply_adjust(_BARS, [_FACTORS[0], {"date": value, "factor": 1.0}])
+
+
 @pytest.mark.parametrize("factor", [float("nan"), float("inf"), float("-inf"), -1.0])
 def test_apply_adjust_refuses_nonfinite_or_negative_factors(factor):
     with pytest.raises(ValueError, match="有限正数"):
