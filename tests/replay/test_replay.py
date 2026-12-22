@@ -171,6 +171,24 @@ def test_rejects_upstream_overlays_product_stores_and_unfrozen_parents(tmp_path,
         replay._out_store(tmp_path / 'home' / '.tradingagents' / 'web' / 'replay', store)
     with pytest.raises(ValueError, match='separate'):
         replay._out_store(store / 'child', store)
+    # --out may already hold the variants file in use, but nothing else and nothing named like an output.
+    out = tmp_path / 'replay'
+    out.mkdir()
+    variants = _variants(out)
+    assert replay._out_store(out, store, variants) == out.resolve()
+    with pytest.raises(ValueError, match='new, empty'):
+        replay._out_store(out, store)
+    (out / 'old.txt').write_text('earlier result')
+    with pytest.raises(ValueError, match='new, empty'):
+        replay._out_store(out, store, variants)
+    clash = tmp_path / 'clash'
+    clash.mkdir()
+    (clash / 'replay_summary.json').write_text('{}')
+    with pytest.raises(ValueError, match='new, empty'):
+        replay._out_store(clash, store, clash / 'replay_summary.json')
+    with pytest.raises(SystemExit):
+        replay.main(['--parent-store', str(store), '--parent-run', run_id, '--variants', str(variants),
+                     '--out', str(tmp_path / 'new'), '--supplements', 'cached'])
     # An ordinary product run saves no initial-insight freeze; here, a run with no checkpoint at all.
     other = RunStore(tmp_path / 'other')
     snapshot = RunSnapshot.create(ticker='002130.SZ', analysis_date='2026-10-28')

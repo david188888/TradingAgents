@@ -1,4 +1,4 @@
-"""Evidence-boundary replay: specialists rerun on the parent's saved evidence and saved supplements only."""
+"""Evidence-boundary replay: specialists rerun on the parent's saved evidence; supplements off or cached only."""
 
 import json
 import socket
@@ -88,24 +88,31 @@ def parent(tmp_path, monkeypatch):
 
 
 def _plan(store, run_id, variants):
-    return {row['variant']: row for row in replay.plan(store, run_id, variants, boundary='evidence')}
+    return {row['variant']: row for row in replay.plan(store, run_id, variants, boundary='evidence',
+                                                       supplements='cached')}
 
 
-def test_dry_run_plans_specialists_and_supplements_without_calls(tmp_path, parent, capsys):
+@pytest.mark.parametrize('supplements', [None, 'cached'])
+def test_dry_run_plans_specialists_and_supplements_without_calls(tmp_path, parent, capsys, supplements):
     store, run_id = parent
     out, calls = tmp_path / 'replay', []
     assert replay.main(['--parent-store', str(store), '--parent-run', run_id, '--boundary', 'evidence',
                         '--variants', str(_variants(tmp_path, {'baseline': {'insight_repair_policy': None}})),
-                        '--out', str(out)], caller_factory=lambda **_: _caller(calls, {})) is None
+                        '--out', str(out), *(['--supplements', supplements] if supplements else [])],
+                       caller_factory=lambda **_: _caller(calls, {})) is None
     printed = capsys.readouterr().out
     plan = json.loads(printed[:printed.rindex('}') + 1])
     assert calls == [] and not out.exists() and plan['boundary'] == 'evidence'
     child, = plan['children']
     roles = child['stages']['initial_research'][0]
     assert roles >= 2 and child['stages']['initial_research'] == [roles, roles]
-    assert child['stages']['supplement_review'][1] > 0
-    assert child['cached_supplements'] == {'web_search': 1, 'capability': 2}
     assert child['total'][0] <= child['total'][1] == plan['logical_model_calls'][1]
+    if supplements is None:
+        assert child['supplements'] == 'off' and child['cached_supplements'] is None
+        assert child['stages']['supplement_review'] == [0, 0]
+    else:
+        assert child['supplements'] == 'cached' and child['stages']['supplement_review'][1] > 0
+        assert child['cached_supplements'] == {'web_search': 1, 'capability': 2}
 
 
 def test_overlays_land_in_child_identity(parent):
@@ -137,7 +144,8 @@ def test_execute_reruns_specialists_from_saved_evidence_and_supplements(tmp_path
     summary = replay.main(['--parent-store', str(store), '--parent-run', run_id, '--boundary', 'evidence',
                            '--variants', str(_variants(tmp_path, {'baseline': {'insight_repair_policy': None},
                                                                   'scoped_repair': {}})),
-                           '--out', str(out), '--execute'], caller_factory=lambda **_: _caller(calls, child_requests))
+                           '--out', str(out), '--supplements', 'cached', '--execute'],
+                          caller_factory=lambda **_: _caller(calls, child_requests))
     assert _hashes(store) == before
     assert [c['status'] for c in summary['children']] == ['completed', 'completed']
     assert calls.count(('operating_quality', 'main')) == 2 and ('event_context', 'supplement_1') in calls
@@ -168,7 +176,27 @@ def test_execute_reruns_specialists_from_saved_evidence_and_supplements(tmp_path
     scoped = load_checkpoint(RunStore(out / 'runs'), summary['children'][1]['run_id'])
     assert scoped['identity']['insight_repair_policy'] == SCOPED_REPAIR_POLICY
     table = (out / 'replay_summary.md').read_text()
-    assert '| baseline | 1 | 2 | 2 |' in table
+    assert '| baseline | 1 | cached | 2 | 2 |' in table
+
+
+def test_supplements_off_by_default_records_every_request_as_a_gap(tmp_path, parent):
+    store, run_id = parent
+    out, calls = tmp_path / 'replay', []
+    summary = replay.main(['--parent-store', str(store), '--parent-run', run_id, '--boundary', 'evidence',
+                           '--variants', str(_variants(tmp_path, {'baseline': {}})), '--out', str(out), '--execute'],
+                          caller_factory=lambda **_: _caller(calls, PARENT_REQUESTS))
+    child, = summary['children']
+    assert child['status'] == 'completed' and child['supplements'] == 'off'
+    # The parent's own requests would all hit the cache; with supplements off none is looked up or reviewed.
+    assert [(item['kind'], item['hit']) for item in child['supplement_replay']] == [
+        ('capability', False), ('capability', False), ('web_search', False)]
+    assert not any(phase.startswith('supplement') for _, phase in calls)
+    assert {'replay_supplement_disabled:web_search', 'replay_supplement_disabled:disclosure_search'} <= set(
+        child['gaps'])
+    assert not any(gap.startswith('replay_supplement_unavailable:') for gap in child['gaps'])
+    snapshot = RunStore(out / 'runs').read_snapshot(child['run_id'])
+    assert (snapshot.llm_provider, snapshot.quick_think_llm, snapshot.deep_think_llm) == ('deepseek', 'offline', 'offline')
+    assert '| baseline | 1 | off | 0 | 3 |' in (out / 'replay_summary.md').read_text()
 
 
 def test_rejects_parent_without_saved_evidence(tmp_path):

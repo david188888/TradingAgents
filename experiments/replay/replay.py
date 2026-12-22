@@ -2,7 +2,8 @@
 
 ``--boundary initial`` (default) reruns the downstream of a committed initial-insight freeze;
 ``--boundary evidence`` reruns the specialists and everything after them on the parent's saved evidence,
-serving supplement requests only from the parent's saved supplement results.
+recording supplement requests as gaps (``--supplements off``, the default) or serving them only from the
+parent's saved supplement results (``--supplements cached``).
 Dry run by default: it validates the parent and every variant and prints the planned model calls.
 Only ``--execute`` dispatches models, and children are written only under the explicit ``--out``.
 """
@@ -60,40 +61,48 @@ def planned_calls(accepted, focus, identity):
             'total': [sum(low for low, _ in stages.values()), sum(high for _, high in stages.values())]}
 
 
-def _out_store(out, parent_store):
+# What an executed replay writes into --out; the variants file may share --out only under another name.
+OUTPUT_NAMES = {'runs', 'reports', 'replay_summary.json', 'replay_summary.md', 'pack_registry.json'}
+
+
+def _out_store(out, parent_store, variants=None):
     out, parent = out.resolve(), parent_store.resolve()
     user_data = (Path.home() / '.tradingagents').resolve()
     if out in (user_data, parent) or user_data in out.parents or parent in out.parents or out in parent.parents:
         raise ValueError('--out must be outside ~/.tradingagents and separate from the parent store')
-    if out.exists() and any(out.iterdir()):
-        raise ValueError('--out must be new or empty; it will not overwrite an earlier replay')
+    kept = {variants.resolve()} if variants is not None and variants.name not in OUTPUT_NAMES else set()
+    if out.exists() and set(out.iterdir()) - kept:
+        raise ValueError('--out must be new, empty or hold only the variants file; '
+                         'it will not overwrite an earlier replay')
     return out
 
 
-def _evidence_row(fork, name, repeat, overlay):
+def _evidence_row(fork, name, repeat, overlay, supplements):
     if not isinstance(name, str) or not name.isidentifier() or not isinstance(overlay, dict):
         raise ValueError('invalid replay variant, overlay field or repeat')
     request, identity = evidence_boundary.child_request(fork, overlay)
     # Downstream bounds are an estimate: they assume the parent's count of accepted initial Insights.
     calls = planned_calls(fork.parent_accepted, bool(request.research_question), identity)
-    upstream = evidence_boundary.planned_upstream_calls(fork, identity)
+    upstream = evidence_boundary.planned_upstream_calls(fork, identity, supplements)
     stages = {**upstream, **calls['stages'],
               'repair': tuple(map(sum, zip(upstream['repair'], calls['stages']['repair'], strict=True)))}
     return {'variant': name, 'repeat': repeat, 'overlay': overlay, 'boundary': 'evidence', 'fork': fork,
             'request': request, 'identity': identity, 'accepted_initial_insights': len(fork.parent_accepted),
             'stages': stages, 'total': [sum(low for low, _ in stages.values()), sum(high for _, high in stages.values())],
-            'cached_supplements': {'web_search': len(fork.search), 'capability': len(fork.capability)},
+            'supplements': supplements,
+            'cached_supplements': {'web_search': len(fork.search), 'capability': len(fork.capability)}
+            if supplements == 'cached' else None,
             'identity_drift': evidence_boundary.identity_drift(fork.parent_identity, identity)}
 
 
-def plan(parent_store, parent_run_id, variants, *, repeats=1, boundary='initial'):
+def plan(parent_store, parent_run_id, variants, *, repeats=1, boundary='initial', supplements='off'):
     store = RunStore(parent_store)
     rows = []
     fork = evidence_boundary.load_evidence_fork(store, parent_run_id) if boundary == 'evidence' else None
     for name, overlay in variants.items():
         for repeat in range(1, repeats + 1):
             if fork is not None:
-                rows.append(_evidence_row(fork, name, repeat, overlay))
+                rows.append(_evidence_row(fork, name, repeat, overlay, supplements))
                 continue
             frozen = load_variant_fork(store, parent_run_id, variant=name, overlay=overlay, seed=repeat)
             request, identity = child_request(frozen, overlay)
@@ -137,14 +146,20 @@ def execute(rows, parent_store, parent_run_id, out, *, caller_factory=None, rate
     children = []
     for row in rows:
         request = row['request']
-        snapshot = RunSnapshot.create(ticker=request.ticker, analysis_date=request.analysis_date, metadata={
-            'replay_parent_run_id': parent_run_id, 'replay_variant': row['variant'], 'replay_repeat': row['repeat']})
+        config = request.effective_config
+        snapshot = RunSnapshot.create(
+            ticker=request.ticker, analysis_date=request.analysis_date,
+            output_language=str(config.get('output_language') or 'English'),
+            llm_provider=str(config.get('llm_provider') or ''), quick_think_llm=str(config.get('quick_think_llm') or ''),
+            deep_think_llm=str(config.get('deep_think_llm') or ''),
+            metadata={'replay_parent_run_id': parent_run_id, 'replay_variant': row['variant'],
+                      'replay_repeat': row['repeat']})
         store.create_run(snapshot)
         child = {'variant': row['variant'], 'repeat': row['repeat'], 'overlay': row['overlay'],
                  'run_id': snapshot.run_id}
         started = monotonic()
         evidence = row['boundary'] == 'evidence'
-        replayer = evidence_boundary.SupplementReplay(row['fork']) if evidence else None
+        replayer = evidence_boundary.SupplementReplay(row['fork'], row['supplements']) if evidence else None
         try:
             observer = DurableRunObserver(store, snapshot.run_id, development_assertions=False)
             if evidence:
@@ -165,6 +180,7 @@ def execute(rows, parent_store, parent_run_id, out, *, caller_factory=None, rate
             child['status'] = 'completed'
         child['elapsed_seconds'] = round(monotonic() - started, 3)
         if evidence:
+            child['supplements'] = row['supplements']
             child['supplement_replay'] = replayer.log
         checkpoint = load_checkpoint(store, snapshot.run_id)
         if child['status'] == 'completed':
@@ -210,11 +226,12 @@ def comparison_markdown(summary):
                          f'{_tokens(stage["cached_tokens"], stage["calls"])} |')
     replayed = [child for child in summary['children'] if 'supplement_replay' in child]
     if replayed:
-        lines += ['', '## Supplement replay', '', '| Variant | Repeat | Cache hits | Gaps (not dispatched) |',
-                  '|' + ' --- |' * 4]
+        lines += ['', '## Supplement replay', '', '| Variant | Repeat | Supplements | Cache hits | Gaps (not dispatched) |',
+                  '|' + ' --- |' * 5]
         for child in replayed:
             hits = sum(item['hit'] for item in child['supplement_replay'])
-            lines.append(f'| {child["variant"]} | {child["repeat"]} | {hits} | {len(child["supplement_replay"]) - hits} |')
+            lines.append(f'| {child["variant"]} | {child["repeat"]} | {child["supplements"]} | {hits} | '
+                         f'{len(child["supplement_replay"]) - hits} |')
     return '\n'.join(lines) + '\n'
 
 
@@ -241,7 +258,11 @@ def main(argv=None, *, caller_factory=None):
     parser.add_argument('--variants', type=Path, required=True,
                         help='JSON object: variant name -> config overlay, e.g. {"baseline": {}, "no_challenge": '
                              '{"challenge_enabled": false}}')
-    parser.add_argument('--out', type=Path, required=True, help='New directory for child runs and summaries')
+    parser.add_argument('--out', type=Path, required=True,
+                        help='New or empty directory for child runs and summaries; it may already hold the variants file')
+    parser.add_argument('--supplements', choices=evidence_boundary.SUPPLEMENT_MODES,
+                        help='Evidence boundary only: record every supplement request as a gap (off, default) or '
+                             'serve exact matches from the parent (cached)')
     parser.add_argument('--repeats', type=int, default=1)
     parser.add_argument('--rates', type=Path, help='Explicit rate scenario for cost references')
     parser.add_argument('--execute', action='store_true', help='Dispatch model calls; without it only plan')
@@ -251,14 +272,19 @@ def main(argv=None, *, caller_factory=None):
         parser.error('--variants must be a nonempty JSON object and --repeats at least 1')
     if not args.parent_store.is_dir():
         parser.error('--parent-store must be an existing run store')
+    if args.supplements and args.boundary != 'evidence':
+        parser.error('--supplements applies only to --boundary evidence')
+    supplements = args.supplements or 'off'
     try:
-        out = _out_store(args.out, args.parent_store)
-        rows = plan(args.parent_store, args.parent_run, variants, repeats=args.repeats, boundary=args.boundary)
+        out = _out_store(args.out, args.parent_store, args.variants)
+        rows = plan(args.parent_store, args.parent_run, variants, repeats=args.repeats, boundary=args.boundary,
+                    supplements=supplements)
     except ValueError as exc:
         parser.error(str(exc))
     rates = json.loads(args.rates.read_text(encoding='utf-8')) if args.rates else None
     planned = [{key: row[key] for key in ('variant', 'repeat', 'overlay', 'accepted_initial_insights', 'stages', 'total',
-                                          'cached_supplements', 'identity_drift') if key in row} for row in rows]
+                                          'supplements', 'cached_supplements', 'identity_drift') if key in row}
+               for row in rows]
     low, high = sum(row['total'][0] for row in rows), sum(row['total'][1] for row in rows)
     print(json.dumps({'parent_run_id': args.parent_run, 'boundary': args.boundary, 'children': planned,
                       'logical_model_calls': [low, high], 'execute': args.execute}, ensure_ascii=False, indent=2))
