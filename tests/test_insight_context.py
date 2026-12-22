@@ -84,7 +84,10 @@ def test_invalid_response_preserves_safe_reason_without_rejected_prose(tmp_path)
     run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ', analysis_date=date(2026, 10, 28),
         catalogs={'operating_quality': catalog()}, caller=respond, journal=journal, ensure_active=lambda: None)
     diagnostics = journal.state['insight.diagnostics.response_operating_quality']
-    assert diagnostics == [{'index': 0, 'target': 'I1', 'code': 'numeric_literal_unbound'}]
+    # The same unbound reply comes back from the one product repair and stays unresolved.
+    assert diagnostics == [{'index': 0, 'target': 'I1', 'code': 'numeric_literal_unbound'},
+                           {'index': 0, 'target': 'I1', 'code': 'numeric_literal_unbound', 'phase': 'repair'},
+                           {'index': None, 'target': 'I1', 'code': 'repair_unresolved', 'phase': 'repair'}]
     assert 'PRIVATE_REPLY' not in str(journal.state)
 
 
@@ -169,6 +172,25 @@ def test_saved_identity_without_repair_policy_resumes_with_the_full_repair(tmp_p
     course = AnalysisRequest('002130.SZ', '2026-10-28', effective_config={
         'course_archived_evidence_only': True, 'evidence_search_enabled': False})
     assert 'insight_repair_policy' not in native_identity(course)
+
+
+def test_saved_identity_without_revision_policy_resumes_with_immediate_supersession(tmp_path):
+    from tradingagents.execution.models import AnalysisRequest
+    from tradingagents.execution.native_runner import native_identity, validate_native_resume
+    from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
+    observer, journal, _ = setup(tmp_path)
+    request = AnalysisRequest('002130.SZ', '2026-10-28')
+    identity = native_identity(request)
+    assert identity['insight_revision_policy'] == 'retain-accepted-repair-v1'
+    saved = {key: value for key, value in identity.items() if key != 'insight_revision_policy'}
+    journal.put('identity', saved)
+    assert validate_native_resume(observer.store, observer.run_id, request) == saved
+    journal.put('identity', {**identity, 'insight_revision_policy': 'retain-accepted-repair-v0'})
+    with pytest.raises(ResearchCheckpointConflict):
+        validate_native_resume(observer.store, observer.run_id, request)
+    course = AnalysisRequest('002130.SZ', '2026-10-28', effective_config={
+        'course_archived_evidence_only': True, 'evidence_search_enabled': False})
+    assert 'insight_revision_policy' not in native_identity(course)
 
 
 def test_saved_identity_without_web_excerpt_policy_still_resumes(tmp_path):

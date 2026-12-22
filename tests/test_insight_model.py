@@ -502,3 +502,20 @@ def test_columnar_experiment_uses_same_frozen_prefix_and_delta_schema(tmp_path, 
     assert main[0] == delta[0]
     assert '"columns"' in main[0]['text']
     assert '"keep_ids"' in delta[1]['text'] and 'delta_catalog' in delta[1]['text']
+
+
+def test_response_repair_counts_as_structured_repair_under_its_reply_stage(tmp_path, monkeypatch):
+    _, journal, _ = setup(tmp_path)
+
+    def invoke(**kwargs):
+        kwargs['dispatch']()
+        return SimpleNamespace(content='{"responses": []}')
+
+    monkeypatch.setattr('tradingagents.execution.insight_model.invoke_model_request', invoke)
+    call = caller(journal)
+    call('operating_quality', {'evidence': [], 'repair_items': []}, phase='repair')
+    call('response_operating_quality', {'assigned': ['I1']}, phase='repair')
+    repairs = [(r.bucket.value, r.stage) for r in journal.ledger.records()]
+    # The specialist's own repair does not use up the reply stage's single repair.
+    assert repairs == [('structured_repair', 'native.operating_quality'),
+                       ('structured_repair', 'native.response_operating_quality')]

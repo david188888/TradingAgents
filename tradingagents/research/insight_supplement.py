@@ -10,6 +10,11 @@ def _number_key(anchor):
     return canonical_sha256(anchor.model_dump(mode='json', exclude={'anchor_id', 'snapshot_id'}))
 
 
+def supplement_adopted(previous, batch):
+    """A regenerated role set replaces the effective one only if it keeps as many accepted Insights."""
+    return sum(i.status == 'accepted' for i in batch.items) >= sum(i.status == 'accepted' for i in previous)
+
+
 def rebase_catalog(catalog, aliases):
     """Keep retired alias slots reserved; never bind an old ref to different data."""
     def alias(prefix, key):

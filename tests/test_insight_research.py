@@ -901,3 +901,153 @@ def test_product_run_without_study_gate_bypasses_on_clear_scores(tmp_path):
     journal.state['identity']['jev_verification_enabled'] = True
     caller = JevCaller({'evidence_sufficient': .9, 'reasoning_sound': .9})
     assert jev_report(journal, caller).reviews[0].status == 'verified'
+
+
+def _supplement_run(tmp_path, *, main, update, old_identity=False):
+    """One supplement round over the operating role; returns the report, model contexts and the journal."""
+    _, journal, _ = setup(tmp_path)
+    if old_identity:
+        del journal.state['identity']['insight_revision_policy']
+    base = catalog()
+    updated = base.model_copy(update={'snapshot_id': 'snapshot-b', 'numbers': (),
+        'evidence': (*base.evidence, base.evidence[0].model_copy(update={'ref': 'E9', 'fact_id': 'new-fact'}))})
+    contexts = {}
+
+    def respond(stage, context, *, phase='main'):
+        contexts[(stage, phase)] = context
+        if stage == 'operating_quality':
+            if phase == 'supplement_1':
+                return {'insights': update, 'search_requests': []}
+            return {'insights': main, 'search_requests': ['客户订单是否变化']}
+        if stage == 'challenge':
+            return {'reviews': [{'target': item['ref'], 'concern': None, 'reasoning': '已审阅，未发现额外有效反证。',
+                                 'evidence_refs': []} for item in context['insights']]}
+        if stage == 'synthesis':
+            refs = [item['ref'] for item in context['insights']]
+            return {'judgement': '依据现有研究作有边界的判断。', 'stance': 'favorable', 'insight_refs': refs,
+                    'reasoning': '客户依赖需要持续关注 [I1]。', 'limitations': '尚缺少后续订单变化。', 'next_check': '核查后续客户披露。'}
+        raise AssertionError((stage, phase))
+
+    report = run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ',
+        analysis_date=date(2026, 10, 28), catalogs={'operating_quality': base}, caller=respond, journal=journal,
+        ensure_active=lambda: None, supplement=lambda requests, round_id: {
+            'catalogs': {'operating_quality': updated}, 'affected_roles': ['operating_quality'], 'gaps': []})
+    return report, contexts, journal
+
+
+OLD = [proposal(claim='客户依赖风险。'), proposal(claim='客户集中风险。', evidence_refs=['E2'], reasoning='集中度较高 [E2]。')]
+UNBOUND = proposal(claim='补证后收入判断。', evidence_refs=['E9'], reasoning='收入增长百分之三十五，即 35%。')
+
+
+def test_pending_supplement_batch_keeps_the_previous_accepted_insights(tmp_path):
+    from tradingagents.research.insight_report import parse_insight_report
+    report, contexts, journal = _supplement_run(tmp_path, main=OLD,
+        update=[proposal(claim='补证后客户依赖仍在。', evidence_refs=['E9'], reasoning='新披露仍显示依赖 [E9]。'), UNBOUND])
+    old, new = report.insights[:2], report.insights[2:]
+    assert [i.status for i in old] == ['accepted', 'accepted']
+    assert [i.status for i in new] == ['excluded', 'excluded']
+    assert set(report.superseded_ids) == {i.insight_id for i in new}
+    assert 'operating_quality_supplement_unresolved' in report.gaps
+    assert report.stages['operating_quality'] == 'completed'
+    assert 'insight.failure_reason.operating_quality' not in journal.state
+    # Challenge and synthesis see only the effective (previous) Insights.
+    assert [v['insight_id'] for v in contexts[('challenge', 'main')]['insights']] == [i.insight_id for i in old]
+    assert set(report.synthesis.insight_ids) == {i.insight_id for i in old}
+    assert '不少于旧观点' in contexts[('operating_quality', 'supplement_1')]['instruction']
+    assert parse_insight_report(report.model_dump(mode='json')) == report
+
+
+def test_accepted_supplement_batch_supersedes_the_previous_set(tmp_path):
+    update = [proposal(claim='补证后客户依赖仍在。', evidence_refs=['E9'], reasoning='新披露仍显示依赖 [E9]。'),
+              proposal(claim='补证后集中度下降。', evidence_refs=['E9'], reasoning='新客户出现 [E9]。'), UNBOUND]
+    report, contexts, _ = _supplement_run(tmp_path, main=OLD, update=update)
+    assert [i.status for i in report.insights] == ['excluded', 'excluded', 'accepted', 'accepted', 'pending']
+    assert set(report.superseded_ids) == {i.insight_id for i in report.insights[:2]}
+    assert set(report.synthesis.insight_ids) == {i.insight_id for i in report.insights[2:4]}
+
+
+def test_old_identity_supersedes_the_role_at_once_with_its_original_prompt(tmp_path):
+    report, contexts, journal = _supplement_run(tmp_path, main=OLD, update=[UNBOUND], old_identity=True)
+    assert [i.status for i in report.insights] == ['excluded', 'excluded', 'pending']
+    assert contexts[('operating_quality', 'supplement_1')]['instruction'] == '资料已更新。重新核查本专项观点；旧观点不会自动用于综合。'
+    assert report.stages['operating_quality'] == 'failed'
+    assert journal.state['insight.failure_reason.operating_quality'] == 'pending_items:1 numeric_literal_unbound:1'
+    assert report.synthesis is None
+
+
+def test_web_stage_projection_applies_the_retention_rule(tmp_path):
+    from types import SimpleNamespace
+
+    from tradingagents.web.insight_process import stage_report
+    report, _, journal = _supplement_run(tmp_path, main=OLD, update=[UNBOUND])
+    ctx = SimpleNamespace(checkpoint=journal.state, record=None, snapshot=SimpleNamespace(
+        run_id=journal.observer.run_id, ticker='002130.SZ', analysis_date=report.analysis_date, metadata={}))
+    staged = stage_report(ctx)
+    assert [i.status for i in staged.insights] == [i.status for i in report.insights] == ['accepted', 'accepted', 'excluded']
+    assert staged.superseded_ids == report.superseded_ids
+
+
+def _reply_run(tmp_path, *, main_replies, repair_replies=None, old_identity=False):
+    _, journal, _ = setup(tmp_path)
+    if old_identity:
+        del journal.state['identity']['insight_revision_policy']
+    calls = []
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'operating_quality':
+            return {'insights': OLD}
+        if stage == 'challenge':
+            return {'reviews': [{'target': target, 'concern': '仍需核验。', 'reasoning': '存在替代解释。',
+                                 'evidence_refs': []} for target in ('I1', 'I2')]}
+        if stage == 'response_operating_quality':
+            calls.append((phase, context))
+            return {'responses': main_replies if phase == 'main' else repair_replies}
+        return response(stage, context, phase=phase)
+
+    report = run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ', analysis_date=date(2026, 10, 28),
+        catalogs={'operating_quality': catalog()}, caller=respond, journal=journal, ensure_active=lambda: None)
+    return report, calls, journal
+
+
+def reply(target, **overrides):
+    return {'target': target, 'action': 'maintain', 'reasoning': '保留原先判断。',
+            'evidence_refs': ['E1'], 'replacement': None, **overrides}
+
+
+def test_reply_with_unbound_number_gets_one_scoped_repair(tmp_path):
+    report, calls, journal = _reply_run(tmp_path, main_replies=[reply('I1'), reply('I2', reasoning='订单下降 987 亿元。')],
+                                        repair_replies=[reply('I2')])
+    assert [phase for phase, _ in calls] == ['main', 'repair']
+    repair = calls[1][1]
+    assert repair['assigned'] == ['I2'] and [i['ref'] for i in repair['insights']] == ['I2']
+    assert repair['issues'] == [{'target': 'I2', 'code': 'numeric_literal_unbound'}]
+    assert report.stages['response_operating_quality'] == 'completed'
+    assert len(report.responses) == 2
+    assert 'response_operating_quality_unresolved' not in report.gaps
+    assert 'insight.failure_reason.response_operating_quality' not in journal.state
+
+
+def test_unrepairable_reply_and_unanswered_target_stay_unresolved(tmp_path):
+    report, calls, journal = _reply_run(tmp_path, main_replies=[reply('I2', evidence_refs=['E99999'])],
+                                        repair_replies=[reply('I2', evidence_refs=['E99999'])])
+    # Only the citation defect is repaired; the unanswered I1 is not retried.
+    assert [phase for phase, _ in calls] == ['main', 'repair'] and calls[1][1]['assigned'] == ['I2']
+    assert report.responses == ()
+    assert report.stages['response_operating_quality'] == 'failed'
+    assert 'response_operating_quality_unresolved' in report.gaps
+    assert journal.state['insight.failure_reason.response_operating_quality'] == (
+        'unanswered:2 reference_unknown:2 target_missing:1 repair_unresolved:1')
+
+
+def test_reply_defect_with_fixed_target_reports_only_unresolved_causes(tmp_path):
+    report, calls, journal = _reply_run(tmp_path, main_replies=[reply('I2', reasoning='订单下降 987 亿元。')],
+                                        repair_replies=[reply('I2')])
+    assert report.stages['response_operating_quality'] == 'failed'
+    assert journal.state['insight.failure_reason.response_operating_quality'] == 'unanswered:1 target_missing:1'
+
+
+def test_old_identity_reply_defect_is_not_repaired(tmp_path):
+    report, calls, journal = _reply_run(tmp_path, main_replies=[reply('I1'), reply('I2', reasoning='订单下降 987 亿元。')],
+                                        old_identity=True)
+    assert [phase for phase, _ in calls] == ['main']
+    assert journal.state['insight.failure_reason.response_operating_quality'] == 'unanswered:1 numeric_literal_unbound:1'

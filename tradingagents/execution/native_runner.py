@@ -56,6 +56,7 @@ from tradingagents.research.native_versions import (
     INSIGHT_WORKFLOW_VERSION,
     LEGACY_INSIGHT_CONTEXT_POLICY,
     REPORT_DELIVERY_POLICY,
+    REVISION_POLICY,
     SCOPED_REPAIR_POLICY,
     SEARCH_RESEARCH_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICY,
@@ -136,7 +137,8 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "insight_budget_policy": {"structured_repair": 8, "basic_model_attempts": 20, "model_attempts": 29},
         "insight_context_policy": context,
         # Closed course runs keep their frozen identity and repair prompts.
-        **({} if archived_only else {"insight_repair_policy": SCOPED_REPAIR_POLICY}),
+        **({} if archived_only else {"insight_repair_policy": SCOPED_REPAIR_POLICY,
+                                     "insight_revision_policy": REVISION_POLICY}),
         **({"challenge_enabled": False} if request.effective_config.get("challenge_enabled") is False else {}),
         "jev_verification_enabled": request.effective_config.get("jev_verification_enabled", False),
         **({"jev_gate": gate} if gate is not None else {}),
@@ -202,6 +204,9 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
         identity.pop('jev_gate', None)
     if 'insight_repair_policy' not in state['identity']:
         identity.pop('insight_repair_policy', None)
+    # Runs saved before retention supersede a role at once and never repair a reply.
+    if 'insight_revision_policy' not in state['identity']:
+        identity.pop('insight_revision_policy', None)
     # Runs saved before excerpt cleaning keep admitting raw web excerpts; v1 runs keep v1 cleaning.
     if 'web_excerpt_policy' not in state['identity']:
         identity.pop('web_excerpt_policy', None)
