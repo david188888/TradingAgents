@@ -42,6 +42,8 @@ and saved V9 run consumers. Keep the regression tests for those contracts.
 - `experiments/course_study/`: the course A/B/C review-policy study (runners and offline
   evaluation; tests in `tests/course_study/`). Product code must not import it; its fixed Jev
   profile and frozen-input fork live in `tradingagents/experiments/`. Paid batch runs need explicit authorization.
+- `experiments/replay/`: frozen-input replay of product policy variants (tests in `tests/replay/`).
+  Dry run by default; `--execute` makes paid model calls and needs explicit authorization.
 - `docs/`: focused operational references, plans, and reviews. Plans and reviews are not
   current-state architecture sources.
 

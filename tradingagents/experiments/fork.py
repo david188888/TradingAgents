@@ -14,6 +14,9 @@ from tradingagents.runtime.run_models import utc_timestamp
 _REVIEW_FIELDS = {"challenge_enabled", "jev_verification_enabled", "jev_model", "jev_fallback_model",
                   "jev_study_profile_sha256", "jev_threshold_clear", "jev_threshold_risk", "jev_candidate_limit",
                   "stop_after_initial_insights", "course_author_reply_repair"}
+# Product replay variants may override only downstream review controls of the product workflow.
+PRODUCT_VARIANT_FIELDS = frozenset(_REVIEW_FIELDS - {
+    "stop_after_initial_insights", "course_author_reply_repair", "jev_study_profile_sha256"})
 
 
 def _upstream_config(identity):
@@ -32,26 +35,37 @@ class FrozenFork:
     seed: int
     initial: FrozenInitialInsights
     parent_identity: dict
+    # A named product variant's config overlay; None for the course A/B/C/K conditions.
+    overlay: dict | None = None
+
+    def check(self, identity, request):
+        """Reject a child request that changes upstream input or disagrees with its condition."""
+        initial = self.initial
+        if (initial.ticker, initial.analysis_date.isoformat(), initial.focus_question) != (
+                request.ticker, request.analysis_date, request.research_question):
+            raise ResearchCheckpointConflict("experiment fork input identity changed")
+        if (_upstream_config(self.parent_identity) != _upstream_config(identity)
+                or self.parent_identity.get('course_archived_evidence_only')
+                != identity.get('course_archived_evidence_only')):
+            raise ResearchCheckpointConflict("experiment fork changed a shared configuration field")
+        if self.overlay is None:
+            expected = (self.condition != "A", self.condition in {"C", "K"})
+            if expected != (identity.get("challenge_enabled", True), identity["jev_verification_enabled"]):
+                raise ResearchCheckpointConflict("experiment fork condition does not match request")
+        elif any(request.effective_config.get(key) != value for key, value in self.overlay.items()):
+            raise ResearchCheckpointConflict("experiment fork variant does not match request")
 
     def prepare(self, journal, request):
         state = journal.state
         initial = self.initial
         if state["run_id"] == self.parent_run_id:
             raise ResearchCheckpointConflict("a fork requires a different run ID")
-        if (initial.ticker, initial.analysis_date.isoformat(), initial.focus_question) != (
-                request.ticker, request.analysis_date, request.research_question):
-            raise ResearchCheckpointConflict("experiment fork input identity changed")
-        if (_upstream_config(self.parent_identity) != _upstream_config(state["identity"])
-                or self.parent_identity.get('course_archived_evidence_only')
-                != state['identity'].get('course_archived_evidence_only')):
-            raise ResearchCheckpointConflict("experiment fork changed a shared configuration field")
-        identity = state["identity"]
-        expected = (self.condition != "A", self.condition in {"C", "K"})
-        if expected != (identity.get("challenge_enabled", True), identity["jev_verification_enabled"]):
-            raise ResearchCheckpointConflict("experiment fork condition does not match request")
+        self.check(state["identity"], request)
         frozen = initial.model_dump(mode="json")
         lineage = {"parent_run_id": self.parent_run_id, "condition": self.condition,
                    "seed": self.seed, "initial_sha256": canonical_sha256(frozen)}
+        if self.overlay is not None:
+            lineage["overlay"] = self.overlay
         saved = state.get("experiment_lineage")
         if saved is not None:
             if any(saved.get(key) != value for key, value in lineage.items()):
@@ -67,13 +81,24 @@ class FrozenFork:
         return initial
 
 
-def load_frozen_fork(parent_store, parent_run_id, *, condition, seed):
-    if condition not in {"A", "B", "C", "K"} or type(seed) is not int or seed not in {1, 2}:
-        raise ValueError("invalid experiment condition or seed")
+def _load_parent(parent_store, parent_run_id):
     state = load_checkpoint(parent_store, parent_run_id)
     if (state is None or "insight.initial_frozen" not in state or "experiment_lineage" in state
             or state["identity"].get("workflow_version") != WORKFLOW_VERSION
             or state["identity"]["config"].get("stop_after_initial_insights") is not True):
         raise ResearchCheckpointConflict("parent has no committed initial-insight freeze")
-    initial = FrozenInitialInsights.model_validate(state["insight.initial_frozen"])
-    return FrozenFork(parent_run_id, condition, seed, initial, state["identity"])
+    return FrozenInitialInsights.model_validate(state["insight.initial_frozen"]), state["identity"]
+
+
+def load_frozen_fork(parent_store, parent_run_id, *, condition, seed):
+    if condition not in {"A", "B", "C", "K"} or type(seed) is not int or seed not in {1, 2}:
+        raise ValueError("invalid experiment condition or seed")
+    return FrozenFork(parent_run_id, condition, seed, *_load_parent(parent_store, parent_run_id))
+
+
+def load_variant_fork(parent_store, parent_run_id, *, variant, overlay, seed=1):
+    """Fork a committed freeze into a named product variant that overrides only review controls."""
+    if (not isinstance(variant, str) or not variant.isidentifier() or type(seed) is not int or seed < 1
+            or not isinstance(overlay, dict) or not set(overlay) <= PRODUCT_VARIANT_FIELDS):
+        raise ValueError("invalid replay variant, overlay field or repeat")
+    return FrozenFork(parent_run_id, variant, seed, *_load_parent(parent_store, parent_run_id), overlay=dict(overlay))
