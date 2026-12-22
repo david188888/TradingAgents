@@ -62,6 +62,7 @@ from tradingagents.research.native_versions import (
     SLIM_INSIGHT_CONTEXT_POLICY,
     SPECIALIST_EVIDENCE_POLICY,
     STRUCTURED_FINANCIAL_POLICY,
+    SYNTHESIS_REFERENCE_POLICY,
     WEB_EXCERPT_POLICY,
     WEB_EXCERPT_POLICY_V1,
     WEB_EXCERPT_POLICY_V2,
@@ -139,7 +140,8 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "insight_context_policy": context,
         # Closed course runs keep their frozen identity and repair prompts.
         **({} if archived_only else {"insight_repair_policy": SCOPED_REPAIR_POLICY,
-                                     "insight_revision_policy": REVISION_POLICY}),
+                                     "insight_revision_policy": REVISION_POLICY,
+                                     "synthesis_reference_policy": SYNTHESIS_REFERENCE_POLICY}),
         **({"challenge_enabled": False} if request.effective_config.get("challenge_enabled") is False else {}),
         "jev_verification_enabled": request.effective_config.get("jev_verification_enabled", False),
         **({"jev_gate": gate} if gate is not None else {}),
@@ -208,6 +210,9 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
     # Runs saved before retention supersede a role at once and never repair a reply.
     if 'insight_revision_policy' not in state['identity']:
         identity.pop('insight_revision_policy', None)
+    # Runs saved before reference dropping fail synthesis on any unknown citation.
+    if 'synthesis_reference_policy' not in state['identity']:
+        identity.pop('synthesis_reference_policy', None)
     # Runs saved before excerpt cleaning keep admitting raw web excerpts; v1/v2 runs keep their cleaning.
     if 'web_excerpt_policy' not in state['identity']:
         identity.pop('web_excerpt_policy', None)

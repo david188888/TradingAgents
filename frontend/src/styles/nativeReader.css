@@ -182,6 +182,7 @@
 .ir-report-hero .ir-judgement {max-width:900px;font-family:var(--font-serif);font-size:23px;line-height:1.6;font-weight:600;}
 .ir-report-hero .ir-judgement p {margin:0 0 10px;font-size:inherit;line-height:inherit;}.ir-report-hero .ir-judgement p:last-child {margin-bottom:0;}
 .ir-report-hero>footer {margin-top:19px;padding-top:13px;border-top:1px solid var(--qr-line);color:var(--qr-muted);font-size:10px;}
+.ir-report-hero>footer .ir-dropped-refs {margin-left:12px;color:var(--gold);}
 .ir-report-nav {display:flex;gap:22px;padding:12px 2px;border-bottom:1px solid var(--qr-line);font-size:11px;}
 .ir-report-nav a {color:var(--qr-muted);text-decoration:none;}.ir-report-nav a:hover {color:var(--qr-accent);text-decoration:underline;text-underline-offset:4px;}
 .ir-reasoning-section {padding:26px 0;border-bottom:1px solid var(--qr-line);scroll-margin-top:80px;}

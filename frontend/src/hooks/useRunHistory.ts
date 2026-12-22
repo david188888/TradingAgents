@@ -53,6 +53,7 @@ export function useRunHistory(active?: { runId: string | null; terminal: boolean
         analysis_date: "", asset_type: "stock", created_at: item.created_at,
         updated_at: item.created_at, latest_sequence: item.latest_sequence,
         final_signal: item.final_signal, error_category: item.error_category,
+        synthesis_available: item.synthesis_available,
       }));
       setRuns((current) => {
         if (!append) return items;

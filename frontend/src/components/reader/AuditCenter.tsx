@@ -224,7 +224,8 @@ export function AuditCenter({
           </div>
           <div className="audit-center-runline">
             <strong>{summary?.run.ticker ?? "读取中"}</strong>
-            <span>{summary ? statusLabel(summary.run.status) : "等待摘要"}</span>
+            <span>{!summary ? "等待摘要" : summary.run.status === "completed" && research.record?.state === "insight_ready"
+              && research.record.record.synthesis === null ? "部分完成" : statusLabel(summary.run.status)}</span>
             {technical ? <span>{summary ? `记录序号 ${summary.source_sequence}` : "—"}</span> : null}
             {summaryState.refreshing ? <span className="audit-refreshing">正在校验…</span> : null}
           </div>

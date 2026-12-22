@@ -212,6 +212,7 @@ def test_durable_completion_repairs_snapshot_after_snapshot_write_failure(
         "final_report_artifact_id": artifact_id,
         "completed_at": completed_at,
         "degraded_data_sources": [{"source": "news", "reason": "unavailable"}],
+        "synthesis_available": False,
     }
     with monkeypatch.context() as patch:
         def fail_snapshot(*_args):
@@ -233,6 +234,7 @@ def test_durable_completion_repairs_snapshot_after_snapshot_write_failure(
     assert recovered.summary == "Evidence ready"
     assert recovered.final_signal == "HOLD"
     assert recovered.degraded_data_sources == tuple(payload["degraded_data_sources"])
+    assert recovered.synthesis_available is False
     assert reader.read_snapshot(snapshot.run_id) == recovered
 
 
@@ -319,3 +321,17 @@ def test_recent_runs_page_reports_completion_time_and_duration(tmp_path):
 
     assert item["completed_at"] == "2026-12-22T03:53:17.519Z"
     assert item["duration_ms"] == 639384
+
+
+def test_recent_runs_page_marks_a_completed_run_without_synthesis(tmp_path):
+    from tradingagents.web.projections import recent_runs_page
+
+    store = RunStore(tmp_path)
+    store.create_run(_snapshot().evolve(status="completed", synthesis_available=False))
+    legacy = _snapshot(captured=datetime(2026, 12, 21, tzinfo=timezone.utc))
+    store.create_run(legacy.evolve(status="completed"))
+
+    items = recent_runs_page(store.list_runs(), limit=20, cursor=None)["items"]
+
+    # Runs completed before this was recorded stay unknown rather than being guessed.
+    assert [item["synthesis_available"] for item in items] == [False, None]

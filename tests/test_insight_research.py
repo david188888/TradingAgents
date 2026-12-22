@@ -41,6 +41,8 @@ def test_valid_pipeline_rates_without_legacy_valuation_anchor_and_replays(tmp_pa
 
 def test_synthesis_repair_names_the_rejected_reference_format(tmp_path):
     _, journal, _ = setup(tmp_path)
+    # Runs saved before drop-unknown-v1 repair any unknown citation.
+    del journal.state['identity']['synthesis_reference_policy']
     contexts = []
 
     def respond(stage, context, *, phase='main'):
@@ -64,6 +66,7 @@ def test_synthesis_repair_names_the_rejected_reference_format(tmp_path):
 
 def test_unrepaired_synthesis_records_the_rejected_issues(tmp_path):
     _, journal, _ = setup(tmp_path)
+    del journal.state['identity']['synthesis_reference_policy']
 
     def respond(stage, context, *, phase='main'):
         if stage == 'synthesis':
@@ -75,6 +78,67 @@ def test_unrepaired_synthesis_records_the_rejected_issues(tmp_path):
     assert report.synthesis is None and 'synthesis_unavailable' in report.gaps
     assert journal.state['insight.diagnostics.synthesis'] == ['reference_unknown']
     assert journal.state['insight.failure_reason.synthesis'] == 'reference_unknown:1'
+    # The rejected model output of both phases is kept for diagnosis.
+    assert journal.state['insight.raw.synthesis.main']['judgement'] == '依据[E1]作判断。'
+    assert journal.state['insight.raw.synthesis.repair']['reasoning'] == '依据 [E1]。'
+
+
+def test_unknown_synthesis_citations_are_dropped_when_a_valid_insight_remains(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    phases = []
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'synthesis':
+            phases.append(phase)
+            return {'judgement': '依据[E1]与[I1]作判断。', 'stance': 'neutral', 'insight_refs': ['I1', 'E1', 'I7'],
+                    'reasoning': '依据 [I1]、[N2]。', 'limitations': '材料有限 [I7]。', 'next_check': '跟踪披露。'}
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert phases == ['main']
+    synthesis = report.synthesis
+    assert synthesis.dropped_refs == ('E1', 'I7', 'N2')
+    assert (synthesis.judgement, synthesis.reasoning, synthesis.limitations) == ('依据与[I1]作判断。', '依据 [I1]、。', '材料有限 。')
+    assert synthesis.insight_ids == (report.insights[0].insight_id,)
+    assert report.stages['synthesis'] == 'completed' and 'synthesis_unavailable' not in report.gaps
+    assert journal.state['insight.diagnostics.synthesis'] == ['reference_unknown_dropped']
+    assert 'insight.raw.synthesis.main' not in journal.state
+    from tradingagents.research.insight_report import insight_markdown
+    assert '注：综合中有 3 个无效引用编号已移除。' in insight_markdown(report)
+    # The saved text replays without the removed citations.
+    assert execute(journal, lambda *a, **k: (_ for _ in ()).throw(AssertionError('replay called model'))) == report
+
+
+def test_synthesis_without_a_valid_insight_after_dropping_still_fails(tmp_path):
+    _, journal, _ = setup(tmp_path)
+    phases = []
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'synthesis':
+            phases.append(phase)
+            return {'judgement': '依据[E1]作判断。', 'stance': 'neutral', 'insight_refs': ['E1'],
+                    'reasoning': '依据 [E1]。', 'limitations': '材料有限。', 'next_check': '跟踪披露。'}
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert phases == ['main', 'repair']
+    assert report.synthesis is None and report.stages['synthesis'] == 'failed'
+    assert journal.state['insight.diagnostics.synthesis'] == ['evidence_missing', 'reference_unknown']
+    assert journal.state['insight.raw.synthesis.repair']['insight_refs'] == ['E1']
+
+
+def test_dropping_does_not_relax_other_synthesis_defects(tmp_path):
+    _, journal, _ = setup(tmp_path)
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'synthesis':
+            return {'judgement': '营收增长 25% [I1][E1]。', 'stance': 'neutral', 'insight_refs': ['I1'],
+                    'reasoning': '依据 [I1]。', 'limitations': '材料有限。', 'next_check': '跟踪披露。'}
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert report.synthesis is None
+    assert journal.state['insight.diagnostics.synthesis'] == ['numeric_literal_unbound', 'reference_unknown']
 
 
 def test_truncated_specialist_is_not_resent_in_a_repair_round(tmp_path):
@@ -278,6 +342,7 @@ def test_invalid_synthesis_keeps_specialist_findings_without_default_rating(tmp_
         value = response(stage, context, phase=phase)
         if stage == 'synthesis':
             value['insight_refs'] = ['I999']
+            value['reasoning'] = '客户依赖需要持续关注。'
         return value
 
     report = execute(journal, respond)
@@ -552,7 +617,7 @@ def test_failed_stage_cause_reads_in_the_audit_process():
     from tradingagents.web.insight_process import failure_diagnostic
     diagnostic = failure_diagnostic('market_context', 'pending_items:7 numeric_literal_unbound:7')
     assert diagnostic.stage == 'market_context' and diagnostic.category == 'insight_stage_failed'
-    assert diagnostic.safe_message == ('本环节未形成可采用的结果：待验证观点 7；正文直接写入未绑定数值 7。'
+    assert diagnostic.safe_message == ('本环节未形成可采用的结果：待验证观点（7 次）；正文直接写入未绑定数值（7 次）。'
                                        '代码：pending_items:7 numeric_literal_unbound:7')
 
 

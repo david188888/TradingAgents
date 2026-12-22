@@ -230,6 +230,8 @@ def insight_markdown(record: InsightReport, *, numbered: bool = False) -> str:
         lines.extend([f'总体判断：{stance}', '', synthesis_text(value.judgement), '', synthesis_text(value.reasoning), '',
             '局限：' + synthesis_text(value.limitations), '', '后续核查：' + synthesis_text(value.next_check), ''])
         lines.extend(['引用观点：' + ', '.join(value.insight_ids), ''])
+        if value.dropped_refs:
+            lines.extend([f'注：综合中有 {len(value.dropped_refs)} 个无效引用编号已移除。', ''])
         if citations:
             for identity in value.insight_ids:
                 marks = citations.item_sources(citations.insights[identity])

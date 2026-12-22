@@ -187,7 +187,8 @@ export function InsightReader({record, role, explanation, presentation = "report
         <header className={`ir-report-hero ir-stance-${synthesis.stance ?? "none"}`}>
           <div className="ir-report-label"><span>综合判断</span><strong className="ir-stance">{synthesis.stance === null ? "暂不评级" : STANCE[synthesis.stance]}</strong></div>
           <SafeMarkdown content={reading(synthesis.judgement)} className="ir-judgement" citations={synthesisCitation}/>
-          <footer><span>基于 {synthesis.insight_ids.length} 条可追溯 Insight · 资料截至 {record.analysis_date}</span></footer>
+          <footer><span>基于 {synthesis.insight_ids.length} 条可追溯 Insight · 资料截至 {record.analysis_date}</span>
+            {synthesis.dropped_refs?.length ? <span className="ir-dropped-refs" title={synthesis.dropped_refs.join("、")}>综合中有 {synthesis.dropped_refs.length} 个无效引用编号已移除</span> : null}</footer>
         </header>
         <nav className="ir-report-nav" aria-label="综合报告导航"><a href="#ir-reasoning">综合论证</a><a href="#ir-boundaries">研究边界</a><a href="#ir-specialists">专项 Insight</a></nav>
         <section className="ir-reasoning-section" id="ir-reasoning"><h3>判断依据</h3>
