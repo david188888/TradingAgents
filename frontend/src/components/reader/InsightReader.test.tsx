@@ -194,7 +194,24 @@ describe("Insight Reader", () => {
     expect(close).toHaveFocus();
     fireEvent.keyDown(document, {key: "Escape"});
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".ir-drawer-backdrop")).toBeNull();
     expect(cite).toHaveFocus();
+  });
+
+  it("closes the evidence drawer on Escape from any target and leaves no backdrop", () => {
+    render(<InsightReader record={report}/>);
+    const open = screen.getByRole("button", {name: "查看保存依据（1 项来源）"});
+    fireEvent.click(open);
+    fireEvent.keyDown(screen.getByText("原始披露支持片段"), {key: "Escape"});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".ir-drawer-backdrop")).toBeNull();
+    fireEvent.click(open);
+    fireEvent.keyDown(window, {key: "Escape"});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".ir-drawer-backdrop")).toBeNull();
+    fireEvent.click(open);
+    fireEvent.click(document.querySelector(".ir-drawer-backdrop")!);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("shows saved web excerpts without page residue and keeps the saved text reachable", () => {

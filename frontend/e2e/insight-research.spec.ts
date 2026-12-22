@@ -47,6 +47,13 @@ for (const ticker of ['600803', '600418']) {
     expect(await drawer.evaluate(element => element.contains(document.activeElement))).toBeTruthy();
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
+    await expect(page.locator('.ir-drawer-backdrop')).toHaveCount(0);
+    // Nothing left over the report: the opener is clickable again and Escape closes from the drawer body too.
+    await report.getByText(/查看保存依据/).first().click();
+    await drawer.getByText(/定位：/).first().click();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await expect(page.locator('.ir-drawer-backdrop')).toHaveCount(0);
     // Opening a saved run folds only the configuration; history stays available.
     await page.getByRole('button', {name: new RegExp(`打开 ${ticker}.* 的研究记录`)}).first().click();
     await expect(page.getByLabel('股票代码')).toBeHidden();

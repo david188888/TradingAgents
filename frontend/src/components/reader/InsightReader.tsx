@@ -46,7 +46,7 @@ function EvidenceDrawer({title, subtitle, focus, onClose, children}: {
   }, [focus]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.stopPropagation(); onClose(); return; }
+      if (event.key === "Escape" || event.key === "Esc") { event.preventDefault(); event.stopPropagation(); onClose(); return; }
       if (event.key !== "Tab" || !dialogRef.current) return;
       // Keep Tab and Shift+Tab cycling inside the open drawer.
       const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), summary, [tabindex]:not([tabindex='-1'])")];
@@ -58,8 +58,9 @@ function EvidenceDrawer({title, subtitle, focus, onClose, children}: {
         (event.shiftKey ? last : first)?.focus();
       }
     };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
+    // Window capture runs before any page or dialog handler, wherever focus or the event target is.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return createPortal(<div className="ir-drawer-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <aside ref={dialogRef} className="ir-drawer" role="dialog" aria-modal="true" aria-labelledby="ir-drawer-title">
