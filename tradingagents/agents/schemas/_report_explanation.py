@@ -11,6 +11,9 @@ BATCH_TARGET_LIMIT = 16
 BATCH_CHAR_LIMIT = 32000
 EXPLANATION_REQUEST_LIMIT = 24
 EXPLANATION_TIMEOUT_SECONDS = 300
+# DeepSeek non-thinking output cap for one default job: 32 targets x 240 characters of prose
+# plus JSON keys, target ids and references stays well under this ceiling.
+EXPLANATION_MAX_OUTPUT_TOKENS = 8192
 
 
 class _Model(BaseModel):
@@ -44,6 +47,9 @@ class ExplanationAttempt(_Model):
     output_tokens: int | None = Field(default=None, ge=0)
     batch_index: int | None = Field(default=None, ge=0)
     target_ids: tuple[str, ...] = ()
+    # Counts only; reply content is never saved.
+    returned_entries: int | None = Field(default=None, ge=0)
+    rejections: dict[str, int] = Field(default_factory=dict)
 
 
 class ExplanationJob(_Model):
