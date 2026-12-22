@@ -60,6 +60,7 @@ from tradingagents.research.native_versions import (
     SEARCH_RESEARCH_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICY,
     STRUCTURED_FINANCIAL_POLICY,
+    WEB_EXCERPT_POLICY,
 )
 from tradingagents.runtime.research_checkpoint import (
     ResearchCheckpointConflict,
@@ -120,6 +121,7 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "active_timeout_seconds": request.effective_config.get("evidence_timeout_seconds", 300),
         "structured_financial_policy": STRUCTURED_FINANCIAL_POLICY,
         "financial_detail_policy": FINANCIAL_DETAIL_POLICY,
+        "web_excerpt_policy": WEB_EXCERPT_POLICY,
         "company_research_policy": COMPANY_RESEARCH_POLICY,
         "report_delivery_policy": REPORT_DELIVERY_POLICY,
         "insight_policy": INSIGHT_POLICY,
@@ -191,6 +193,9 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
         identity.pop('jev_gate', None)
     if 'insight_repair_policy' not in state['identity']:
         identity.pop('insight_repair_policy', None)
+    # Runs saved before excerpt cleaning keep admitting raw web excerpts.
+    if 'web_excerpt_policy' not in state['identity']:
+        identity.pop('web_excerpt_policy', None)
     if state["identity"] != identity:
         raise ResearchCheckpointConflict("research checkpoint incompatible")
     if "native_seed" in state:
@@ -422,6 +427,7 @@ class NativeRunner:
             source_fields["company_research_policy"] = journal.state["identity"].get("company_research_policy")
             source_fields["report_delivery_policy"] = journal.state["identity"].get("report_delivery_policy")
             source_fields["financial_detail_policy"] = journal.state["identity"].get("financial_detail_policy")
+            source_fields["web_excerpt_policy"] = journal.state["identity"].get("web_excerpt_policy")
             source_request = SimpleNamespace(**source_fields)
             with BudgetedSession(
                 journal.ledger, active, lambda: deadline - time.monotonic()
@@ -456,7 +462,8 @@ class NativeRunner:
             nonlocal search_record
             from tradingagents.execution.insight_search import collect_insight_supplement
             search_record, result = collect_insight_supplement(search_record, questions,
-                coordinator=coordinator, ledger=journal.ledger, round_id=round_id)
+                coordinator=coordinator, ledger=journal.ledger, round_id=round_id,
+                clean_excerpts=journal.state['identity'].get('web_excerpt_policy') == WEB_EXCERPT_POLICY)
             return result
 
         def capability_insights(requests, round_id):

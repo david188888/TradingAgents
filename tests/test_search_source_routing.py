@@ -11,6 +11,7 @@ from tradingagents.dataflows.search_sources import SearchEvidenceSources
 from tradingagents.execution.models import AnalysisCancelled
 from tradingagents.research.native_versions import (
     REPORT_DELIVERY_POLICY,
+    WEB_EXCERPT_POLICY,
 )
 
 
@@ -47,6 +48,16 @@ def collector(monkeypatch, coordinator=None, *, identity=True, financial=True):
         return statement(table)
     monkeypatch.setattr(sources, '_get', get)
     return sources, coordinator, calls
+
+
+@pytest.mark.parametrize('policy', [None, WEB_EXCERPT_POLICY])
+def test_frozen_web_excerpt_policy_selects_cleaning(monkeypatch, policy):
+    sources, _, _ = collector(monkeypatch, Coordinator('行业新闻原文![](//i.sso.sina.com.cn/x.png)'))
+    sources.request.web_excerpt_policy = policy
+    record, _ = sources.collect()
+    excerpts = [source.content.text for source in record.evidence if source.source_name.startswith('web.')]
+    assert excerpts and all(text == ('行业新闻原文' if policy else '行业新闻原文![](//i.sso.sina.com.cn/x.png)')
+                            for text in excerpts)
 
 
 def test_news_search_even_when_data_apis_succeed(monkeypatch):

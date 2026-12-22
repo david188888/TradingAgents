@@ -43,8 +43,14 @@ for (const ticker of ['600803', '600418']) {
     await report.getByText(/查看保存依据/).first().click();
     const drawer = page.getByRole('dialog', {name:'查看保存依据'});
     await expect(drawer.getByText(/定位：/).first()).toBeVisible();
+    await page.keyboard.press('Shift+Tab');
+    expect(await drawer.evaluate(element => element.contains(document.activeElement))).toBeTruthy();
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
+    // Opening a saved run folds only the configuration; history stays available.
+    await page.getByRole('button', {name: new RegExp(`打开 ${ticker}.* 的研究记录`)}).first().click();
+    await expect(page.getByLabel('股票代码')).toBeHidden();
+    await expect(page.getByRole('button', {name: new RegExp(`打开 ${ticker}.* 的研究记录`)}).first()).toBeVisible();
     const runId = await page.locator('.native-research-page').getAttribute('data-run');
     const process = await (await request.get(`/api/runs/${runId}/reader/process`)).json();
     expect(process.workflow_version).toBe('evidence-production-v9');

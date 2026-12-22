@@ -171,6 +171,23 @@ def test_saved_identity_without_repair_policy_resumes_with_the_full_repair(tmp_p
     assert 'insight_repair_policy' not in native_identity(course)
 
 
+def test_saved_identity_without_web_excerpt_policy_still_resumes(tmp_path):
+    from tradingagents.execution.models import AnalysisRequest
+    from tradingagents.execution.native_runner import native_identity, validate_native_resume
+    from tradingagents.research.native_versions import WEB_EXCERPT_POLICY
+    from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
+    observer, journal, _ = setup(tmp_path)
+    request = AnalysisRequest('002130.SZ', '2026-10-28')
+    identity = native_identity(request)
+    assert identity['web_excerpt_policy'] == WEB_EXCERPT_POLICY
+    saved = {key: value for key, value in identity.items() if key != 'web_excerpt_policy'}
+    journal.put('identity', saved)
+    assert validate_native_resume(observer.store, observer.run_id, request) == saved
+    journal.put('identity', {**identity, 'web_excerpt_policy': 'web-residue-cleaning-v0'})
+    with pytest.raises(ResearchCheckpointConflict):
+        validate_native_resume(observer.store, observer.run_id, request)
+
+
 def test_v2_scopes_review_repair_and_reply_without_changing_saved_result(tmp_path):
     base = catalog()
     first = base.model_copy(update={'evidence': base.evidence[:1]})

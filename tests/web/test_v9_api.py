@@ -105,6 +105,9 @@ def test_bailian_workbench_catalog_and_run_admission(tmp_path, configured):
         assert provider is not None
         assert provider["configured"] is configured
         assert "offline-bailian-key" not in json.dumps(config)
+        labels = config["financial_field_labels"]
+        assert labels["income.revenue"] == "营业收入"
+        assert labels["cashflow.c_pay_acq_const_fiolta"] == "购建长期资产支付的现金"
         for tier in ("quick", "deep"):
             assert {m["id"] for m in provider["models"][tier]} == {"deepseek-v4.1-flash-1017", "kimi-k3.1-pro"}
 

@@ -6,6 +6,7 @@ import { NativeResearchPage } from "./NativeResearchPage";
 import { formatAmount, readableFact } from "./readerNumbers";
 
 vi.mock("../../hooks/useReportExplanation", () => ({ useReportExplanation: () => ({response: null, error: false}) }));
+vi.mock("../../hooks/useFieldLabels", () => ({ useFieldLabels: () => ({ "income.revenue": "营业收入" }) }));
 
 vi.mock("../../hooks/useReaderProcess", () => ({
   useReaderProcess: () => ({ response: null, error: false, retry: vi.fn() }),
@@ -133,12 +134,18 @@ describe("Insight Reader", () => {
     expect(formatAmount("n/a", "CNY")).toBe("n/a CNY");
     expect(readableFact("合并财务明细：报告期 2025-09-30，购建长期资产支付的现金（cashflow.c_pay_acq_const_fiolta）= 740401751.420000 CNY。"))
       .toBe("合并财务明细：报告期 2025-09-30，购建长期资产支付的现金= 7.40 亿元。");
+    expect(readableFact("合并财务字段：报告期 2025-09-30，income.revenue = 745000000.000000 CNY。", {"income.revenue": "营业收入"}))
+      .toBe("合并财务字段：报告期 2025-09-30，营业收入 = 7.45 亿元。");
+    expect(readableFact("合并财务字段：报告期 2025-09-30，income.unknown_field = 1 CNY。", {"income.revenue": "营业收入"}))
+      .toBe("合并财务字段：报告期 2025-09-30，income.unknown_field = 1.00 元。");
     expect(readableFact("公司披露 2026-06-30（H1）净利润：本期 592085312.28，上年同期间 604489692.49 CNY；PDF 第 182 页，原表单位 元。"))
       .toBe("公司披露 2026-06-30（H1）净利润：本期 5.92 亿元，上年同期间 6.04 亿元；PDF 第 182 页，原表单位 元。");
 
     const record = structuredClone(report);
     const raw = "合并财务明细：报告期 2025-09-30，存货（balancesheet.inventories）= 1139055150.760000 CNY。";
     record.catalogs.operating_quality.evidence.push({ref: "E1", fact_id: "fact-a", text: raw, source_ids: ["source-a"]});
+    record.catalogs.operating_quality.evidence.push({ref: "E2", fact_id: "fact-a", source_ids: ["source-a"],
+      text: "合并财务字段：报告期 2025-09-30，income.revenue = 745000000.000000 CNY。"});
     record.catalogs.operating_quality.numbers.push({ref: "N1", anchor: {anchor_id: "num-a", definition_key: "financial.balancesheet.inventories",
       label: "存货", subject: "002130.SZ", basis: "actual_reported", value: "1139055150.760000", unit: "CNY", required_fact_ids: ["fact-a"],
       input_evidence_ids: ["source-a"], snapshot_id: "snapshot-a", metadata: {report_period: "2025-09-30", source_basis: "合并报表", check_id: "c-1"},
@@ -148,6 +155,7 @@ describe("Insight Reader", () => {
     fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
     const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
     expect(within(dialog).getByText("E1：合并财务明细：报告期 2025-09-30，存货= 11.39 亿元。")).toHaveAttribute("title", raw);
+    expect(within(dialog).getByText("E2：合并财务字段：报告期 2025-09-30，营业收入 = 7.45 亿元。")).toBeInTheDocument();
     expect(within(dialog).getByText("11.39 亿元")).toBeInTheDocument();
     expect(within(dialog).getByText("002130.SZ · 报告期 2025-09-30 · 口径 合并报表")).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent('{"report_period"');
@@ -170,10 +178,35 @@ describe("Insight Reader", () => {
     fireEvent.click(cite);
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("E1：披露事实")).toHaveClass("is-focus");
-    expect(within(dialog).getByRole("button", {name: "关闭依据"})).toHaveFocus();
+    const close = within(dialog).getByRole("button", {name: "关闭依据"});
+    expect(close).toHaveFocus();
+    const link = within(dialog).getByRole("link", {name: "打开公开来源 ↗"});
+    fireEvent.keyDown(document, {key: "Tab", shiftKey: true});
+    expect(link).toHaveFocus();
+    fireEvent.keyDown(document, {key: "Tab"});
+    expect(close).toHaveFocus();
     fireEvent.keyDown(document, {key: "Escape"});
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(cite).toHaveFocus();
+  });
+
+  it("shows saved web excerpts without page residue and keeps the saved text reachable", () => {
+    const record = structuredClone(report);
+    const raw = "公司公布年度报告。![](//i.sso.sina.com.cn/x.png)[证券之星](javascript:;)";
+    const source = record.catalogs.operating_quality.sources[0];
+    record.catalogs.operating_quality.sources[0] = {...source, evidence_id: "web.a", content: {...source.content!, text: raw},
+      limitations: ["web_residue_removed"]};
+    record.catalogs.operating_quality.evidence.push({ref: "E1", fact_id: "fact-a", text: `来源《公告》载明：${raw}`, source_ids: ["web.a"]});
+    record.insights[0].source_ids = ["web.a"];
+    render(<InsightReader record={record}/>);
+    fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
+    const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
+    expect(within(dialog).getByText("E1：来源《公告》载明：公司公布年度报告。证券之星")).toHaveAttribute("title", `来源《公告》载明：${raw}`);
+    expect(within(dialog).getByText("公司公布年度报告。证券之星", {selector: "pre"})).toBeInTheDocument();
+    const saved = within(dialog).getByText("查看保存原文").closest("details")!;
+    expect(saved.open).toBe(false);
+    expect(saved.querySelector("pre")?.textContent).toBe(raw);
+    expect(within(dialog).getByText("已去除网页导航与图片残留，非逐字原文")).toHaveAttribute("title", "web_residue_removed");
   });
 
   it("keeps superseded Insights out of the current reading flow", () => {

@@ -4350,8 +4350,6 @@ td.input-ref {
   font-size: 11px;
 }
 
-.layout.sidebar-collapsed {grid-template-columns:minmax(0,1fr);} .layout.sidebar-collapsed.with-inspector {grid-template-columns:minmax(0,1fr) 10px clamp(320px,var(--inspector-width),min(640px,45vw));}
-.layout.sidebar-collapsed >aside.sidebar {display:none;}
 
 .main:has(.question-reader) { overflow:visible; }
 
@@ -4399,5 +4397,7 @@ aside.sidebar { min-width: 0; scrollbar-gutter: stable; }
 .stage-model-row > :not(label) { grid-column: 2; }
 .sidebar .account-logout { color: var(--muted); }
 .sidebar .history { margin-top: 24px; padding-top: 20px; }
+/* With the configuration folded, history starts at the top of the sidebar. */
+.sidebar-config[hidden] + .history { margin-top: 0; padding-top: 0; border-top: 0; }
 .sidebar .history > .section-title h2 { font: 650 13px var(--font-sans); }
 @media (prefers-reduced-motion: reduce) { .sidebar .secondary { transition: none; } }

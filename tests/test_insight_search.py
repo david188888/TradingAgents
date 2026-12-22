@@ -26,3 +26,15 @@ def test_no_delta_does_not_require_specialist_rerun():
         coordinator=coordinator, ledger=journal.ledger, round_id=1)
     assert result['affected_roles'] == []
     assert current.snapshots == record.snapshots
+
+
+def test_supplement_admission_follows_frozen_excerpt_policy(monkeypatch):
+    import tradingagents.execution.search_admission as admission
+    seen = []
+    original = admission.admit_search_batch
+    monkeypatch.setattr(admission, 'admit_search_batch',
+        lambda *args, **kwargs: seen.append(kwargs['clean_excerpts']) or original(*args, **kwargs))
+    journal, record, coordinator, _ = harness()
+    collect_insight_supplement(record, {'operating_quality': ('客户是否变化',)},
+        coordinator=coordinator, ledger=journal.ledger, round_id=1, clean_excerpts=True)
+    assert seen == [True]

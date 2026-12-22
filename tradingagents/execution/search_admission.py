@@ -7,7 +7,7 @@ from tradingagents.research.search_recovery import recover_fields
 from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
 
 
-def admit_saved_search(batch, *, ticker, cutoff, requirements, ledger):
+def admit_saved_search(batch, *, ticker, cutoff, requirements, ledger, clean_excerpts=False):
     identity = canonical_sha256({'batch': batch, 'ticker': ticker, 'cutoff': str(cutoff), 'requirements': requirements})
     key = 'search.admission.'+batch.batch_id
     cached = ledger.cached_result(key)
@@ -15,6 +15,8 @@ def admit_saved_search(batch, *, ticker, cutoff, requirements, ledger):
         if cached['input'] != identity:
             raise ResearchCheckpointConflict('search admission input changed')
         return AdmissionBatchV1.model_validate(cached['admitted'])
-    admitted = recover_fields(admit_search_batch(batch, ticker=ticker, cutoff=cutoff), requirements=requirements)
+    # The run's frozen web_excerpt_policy fixes the flag, so it stays out of the cached input identity.
+    admitted = recover_fields(admit_search_batch(batch, ticker=ticker, cutoff=cutoff, clean_excerpts=clean_excerpts),
+                              requirements=requirements)
     ledger.record_result(key, {'input': identity, 'admitted': admitted.model_dump(mode='json')})
     return admitted
