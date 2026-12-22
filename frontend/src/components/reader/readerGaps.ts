@@ -37,10 +37,13 @@ const REASONS: Record<string, string> = {
   profile_budget_exhausted: "公司简介采集预算已用尽",
   forecast_budget_exhausted: "机构预测采集预算已用尽",
   valuation_budget_exhausted: "估值采集预算已用尽",
+  operating_table_layout_not_admitted: "定期报告中的分业务收入与毛利表未能可靠解析，未采用",
 };
 const PROFILE_FIELDS: Record<string, string> = { introduction: "公司介绍", main_business: "主营业务", business_scope: "经营范围", industry: "所属行业" };
 const VENDORS: Record<string, string> = { eastmoney: "东方财富", ths: "同花顺" };
 const FIELDS: Record<string, string> = { revenue: "营业收入" };
+const SEGMENT_CLASSES: Record<string, string> = { industry: "分行业", product: "分产品", region: "分地区", business: "分业务", segment: "分部" };
+const SEGMENT_TABLES: Record<string, string> = { composition: "营业收入构成表", profitability: "收入、成本与毛利率表" };
 const URL_REJECTIONS: Record<string, string> = {
   original_body_missing: "个联网结果未取得原文正文，未采用",
   publication_unverified_or_after_cutoff: "个联网结果发布时间无法确认或晚于资料截止日，未采用",
@@ -55,6 +58,9 @@ function reasonLabel(reason: string): string | null {
   if (head === "profile_field_missing") return `缺少${PROFILE_FIELDS[value] ?? "部分字段"}`;
   if (head === "forecast_source_no_admitted_rows") return `${VENDORS[value] ?? "部分来源"}没有合格的预测记录`;
   if (head === "official_financial_cells_ambiguous") return `官方报表中${FIELDS[value] ?? "部分科目"}的单元格边界不清，未采用`;
+  if (head === "operating_gross_profit_contribution_unavailable") return `${SEGMENT_CLASSES[value] ?? "部分分类"}数据未覆盖全部营业收入，未计算毛利润贡献占比`;
+  if (head === "operating_classification_total_not_covered") return `${SEGMENT_CLASSES[value] ?? "部分分类"}收入合计与营业收入不一致，可能未列全部业务`;
+  if (head === "operating_table_unqualified") return `${SEGMENT_TABLES[value] ?? "分业务表"}未通过核对，未采用其中数值`;
   return null;
 }
 
