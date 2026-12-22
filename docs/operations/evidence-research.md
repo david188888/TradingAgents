@@ -220,6 +220,10 @@ job after report completion; explanation coverage is not an acceptance gate. A f
 professional text available. GET reads saved explanations; POST to the explanation endpoint explicitly
 starts or retries an eligible job without changing the baseline report.
 
+New explanation jobs freeze `target_policy = current-insights-v1`: they cover accepted Insights, then the
+focus response, then pending Insights, and never withdrawn or superseded ones. Jobs saved without the key
+keep their original record-order selection when read or when a batched job resumes; retrying a failed
+default job creates a new job with the current selection.
 Default V9 explanation jobs select at most 32 Insight targets within a 32,000-character target budget
 and run for up to five minutes. The request asks for every target, with quantities in qualitative
 wording, and uses the provider's structured output (ChatGPT strict JSON Schema, DeepSeek/Bailian JSON
