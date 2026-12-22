@@ -5,7 +5,7 @@ import { AGENT_LABELS } from "../../domain/readerExplanation";
 import { useFieldLabels } from "../../hooks/useFieldLabels";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
 import { GAP_GROUPS, readerGaps } from "./readerGaps";
-import { BASIS, formatAmount, readableFact, readableMetadata, readableRendered } from "./readerNumbers";
+import { BASIS, formatAmount, numericLabel, readableFact, readableMetadata, readableRendered } from "./readerNumbers";
 import { isRawFields, readableLocator, sourceLabel, sourceLimitations } from "./readerSources";
 import { cleanWebExcerpt } from "./webExcerpt";
 
@@ -94,7 +94,7 @@ export function InsightReader({record, role, explanation, presentation = "report
     {record.catalogs[item.catalog_id]?.evidence.filter(evidence => item.fact_ids.includes(evidence.fact_id)).map(evidence =>
       <p key={evidence.ref} data-ref={evidence.ref} className={evidence.ref === focus ? "ir-fact is-focus" : "ir-fact"} title={evidence.text}>{evidence.ref}：{readableFact(evidence.text, fieldLabels)}</p>)}
     {item.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : <p key={id}>来源暂不可读。</p>; })}
-    {item.numeric_ids.map(id => { const number = numbers.get(id); return number ? <section key={id} className="ir-number"><h5>{number.label}</h5>
+    {item.numeric_ids.map(id => { const number = numbers.get(id); return number ? <section key={id} className="ir-number"><h5 title={number.label}>{numericLabel(number)}</h5>
       <p className="ir-number-value">{formatAmount(number.value, number.unit)}<span>{BASIS[number.basis]}</span></p>
       <p className="qr-meta">{[number.subject, ...readableMetadata(number.metadata)].join(" · ")}</p>
       <details><summary>计算细节</summary><pre>{JSON.stringify({value: number.value, unit: number.unit, metadata: number.metadata, lineage: number.lineage}, null, 2)}</pre></details></section> : null; })}

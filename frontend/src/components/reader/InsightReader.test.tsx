@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InsightReportDTO } from "../../api/contracts";
 import { InsightReader } from "./InsightReader";
 import { NativeResearchPage } from "./NativeResearchPage";
-import { formatAmount, readableFact, readableRendered } from "./readerNumbers";
+import { cleanRowLabel, formatAmount, numericLabel, readableFact, readableRendered } from "./readerNumbers";
 import { sourceLabel } from "./readerSources";
 
 vi.mock("../../hooks/useReportExplanation", () => ({ useReportExplanation: () => ({response: null, error: false}) }));
@@ -29,6 +29,17 @@ const report: InsightReportDTO = {
     fact_ids: ["fact-a"], source_ids: ["source-a"], numeric_ids: [], issues: [] }],
   reviews: [], responses: [], synthesis: null, focus_question: null, focus_insights: [], superseded_ids: [], search_requests: {},
 };
+
+describe("numeric labels", () => {
+  it("shows clean Chinese labels for cut or annotated official PDF rows", () => {
+    expect(numericLabel({definition_key: "official.cash_bridge.operating_payables.current", label: "经营性应付项目的增加（减少以“－”号填"})).toBe("经营性应付项目增加");
+    expect(numericLabel({definition_key: "official.cash_bridge.depreciation.previous", label: "固定资产折旧、油气资产折耗、生产性生物资"})).toBe("固定资产折旧");
+    expect(numericLabel({definition_key: "official.financial.parent_net_income.current", label: "1.归属于母公司股东的净利润（净亏损"})).toBe("归母净利润");
+    expect(numericLabel({definition_key: "financial.balancesheet.inventories", label: "存货"})).toBe("存货");
+    expect(cleanRowLabel("投资收益（损失以“－”号填列）")).toBe("投资收益");
+    expect(cleanRowLabel("某项目（未闭合说明")).toBe("某项目");
+  });
+});
 
 describe("Insight Reader", () => {
   it.each(["review", "response"])("exposes saved counterevidence from a %s", (kind) => {
@@ -140,7 +151,9 @@ describe("Insight Reader", () => {
     expect(readableFact("合并财务字段：报告期 2025-09-30，income.unknown_field = 1 CNY。", {"income.revenue": "营业收入"}))
       .toBe("合并财务字段：报告期 2025-09-30，income.unknown_field = 1.00 元。");
     expect(readableFact("公司披露 2026-06-30（H1）净利润：本期 592085312.28，上年同期间 604489692.49 CNY；PDF 第 182 页，原表单位 元。"))
-      .toBe("公司披露 2026-06-30（H1）净利润：本期 5.92 亿元，上年同期间 6.04 亿元；PDF 第 182 页，原表单位 元。");
+      .toBe("公司披露 2026-06-30（H1）净利润：本期 5.92 亿元，上年同期 6.04 亿元；PDF 第 182 页，原表单位 元。");
+    expect(readableFact("公司披露 2026-06-30（H1）经营性应付项目的增加（减少以“－”号填：本期 176000000，上年同期间 37000000 CNY；PDF 第 182 页，原表单位 元。"))
+      .toBe("公司披露 2026-06-30（H1）经营性应付项目增加：本期 1.76 亿元，上年同期 3700.00 万元；PDF 第 182 页，原表单位 元。");
     expect(readableFact("公司经营披露：报告期 2026-06-30，product 分类“通信线缆”，revenue=1551939924.08，cost=1260314983.44，gross_margin_percent=18.79；代码计算毛利润（营业收入−营业成本）291624940.64 CNY，占同一product分类毛利润合计 21.3089%，不是净利润贡献；金额 CNY，百分比字段单位 %，原表见 PDF 第 24 页。"))
       .toBe("公司经营披露：报告期 2026-06-30，分产品“通信线缆”，营业收入 15.52 亿元，营业成本 12.60 亿元，毛利率 18.79%；代码计算毛利润（营业收入−营业成本）2.92 亿元，占分产品毛利润合计 21.31%，不是净利润贡献，原表见 PDF 第 24 页。");
     expect(readableRendered("最近保存收盘价为 002130.SZ · 2026-12-21 · 价格口径 qfq · 复权锚点 2026-12-21 · 已保存收盘价 13.8700元/股（行情观察）（002130.SZ · 2026-12-21 · 复权价口径 qfq），与区间一致（002130.SZ · 2026-12-01）"))

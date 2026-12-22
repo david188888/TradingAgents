@@ -23,6 +23,8 @@ export function formatAmount(value: string, unit: string): string {
 const TEXT_AMOUNT = /= (-?\d+(?:\.\d+)?) (CNY\/share|CNY_YI|CNY|signed_return_fraction|return_fraction|ratio|multiple)(?=[。；，,\s]|$)/g;
 const FIELD_CODE = /（[a-z_]+\.[a-z0-9_]+）/g;
 const PERIOD_PAIR = /本期 (-?\d+(?:\.\d+)?)，上年同期间 (-?\d+(?:\.\d+)?) CNY/g;
+// `公司披露 <period>（<freq>）<raw PDF label>：本期 …` from research/native_record.py official-row facts.
+const OFFICIAL_ROW = /^(公司披露 \S+?（[^（）]+）)(.+?)：本期 /;
 const BARE_FIELD = /\b(?:income|balancesheet|cashflow)\.[a-z0-9_]+\b/g;
 
 // Field keys in research/native_record.py operating-detail fact statements.
@@ -46,8 +48,45 @@ function readableSegment(text: string): string {
 export function readableFact(text: string, labels: Record<string, string> = {}): string {
   if (text.startsWith("公司经营披露：")) return readableSegment(text);
   return (text.startsWith("来源《") ? cleanWebExcerpt(text) : text).replace(FIELD_CODE, "").replace(BARE_FIELD, code => labels[code] ?? code)
-    .replace(PERIOD_PAIR, (_, current: string, prior: string) => `本期 ${formatAmount(current, "CNY")}，上年同期间 ${formatAmount(prior, "CNY")}`)
+    .replace(OFFICIAL_ROW, (_, head: string, label: string) => `${head}${cleanRowLabel(label)}：本期 `)
+    .replace(PERIOD_PAIR, (_, current: string, prior: string) => `本期 ${formatAmount(current, "CNY")}，上年同期 ${formatAmount(prior, "CNY")}`)
     .replace(TEXT_AMOUNT, (_, value: string, unit: string) => `= ${formatAmount(value, unit)}`);
+}
+
+// Short labels for official PDF rows, keyed by the field in dataflows/disclosure_documents_v2.py.
+// Raw PDF labels are cut at 180 characters or at a line break and keep fill-in notes.
+const OFFICIAL_FIELDS: Record<string, string> = {
+  revenue: "营业收入", parent_net_income: "归母净利润", consolidated_net_income: "合并净利润", cfo: "经营现金流净额",
+  net_income: "净利润", asset_impairment: "资产减值准备", credit_impairment: "信用减值损失", depreciation: "固定资产折旧",
+  right_of_use_amortization: "使用权资产摊销", intangible_amortization: "无形资产摊销",
+  deferred_expense_amortization: "长期待摊费用摊销", asset_disposal_loss: "处置长期资产损失",
+  asset_retirement_loss: "固定资产报废损失", fair_value_loss: "公允价值变动损失", finance_cost: "财务费用",
+  investment_loss: "投资损失", deferred_tax_asset: "递延所得税资产减少", deferred_tax_liability: "递延所得税负债增加",
+  inventory: "存货减少", operating_receivables: "经营性应收项目减少", operating_payables: "经营性应付项目增加", other: "其他",
+};
+// Raw label prefixes matched by the same parser (BRIDGE_FIELDS and financial_rows).
+const RAW_ROW_PREFIXES: Array<[RegExp, string]> = [
+  [/^处置固定资产/, "asset_disposal_loss"], [/^固定资产报废损失/, "asset_retirement_loss"], [/^固定资产折旧/, "depreciation"],
+  [/^(?:加：)?资产减值准备/, "asset_impairment"], [/^信用减值损失/, "credit_impairment"], [/^使用权资产摊销/, "right_of_use_amortization"],
+  [/^无形资产摊销/, "intangible_amortization"], [/^长期待摊费用摊销/, "deferred_expense_amortization"],
+  [/^公允价值变动损失/, "fair_value_loss"], [/^财务费用/, "finance_cost"], [/^投资损失/, "investment_loss"],
+  [/^递延所得税资产减少/, "deferred_tax_asset"], [/^递延所得税负债增加/, "deferred_tax_liability"], [/^存货的减少/, "inventory"],
+  [/^经营性应收项目的减少/, "operating_receivables"], [/^经营性应付项目的增加/, "operating_payables"],
+  [/^经营活动产生的现金流量净额/, "cfo"], [/^(?:1\.)?归属于(?:上市公司|母公司)股东的净利润/, "parent_net_income"],
+  [/^[一二三四五六七八九十]+、净利润/, "consolidated_net_income"],
+];
+
+/** A clean label for a raw official PDF row label: known rows get a short name, otherwise fill-in notes are dropped. */
+export function cleanRowLabel(label: string): string {
+  const known = RAW_ROW_PREFIXES.find(([pattern]) => pattern.test(label));
+  if (known) return OFFICIAL_FIELDS[known[1]];
+  return label.replace(/（[^）]*号填列?）?$/, "").replace(/（[^）]*$/, "") || label;
+}
+
+/** Display label of a numeric anchor; the saved label stays in the anchor and its calculation details. */
+export function numericLabel(anchor: Pick<NumericAnchorV1DTO, "definition_key" | "label">): string {
+  const match = /^official\.(?:cash_bridge|financial)\.([a-z_]+)\./.exec(anchor.definition_key);
+  return match && OFFICIAL_FIELDS[match[1]] ? OFFICIAL_FIELDS[match[1]] : cleanRowLabel(anchor.label);
 }
 
 const PRICE_BASIS: Record<string, string> = { qfq: "前复权", hfq: "后复权" };
