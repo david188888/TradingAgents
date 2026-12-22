@@ -175,10 +175,10 @@ def test_l0_date_numeric_and_citation_checks(report):
         ),
     )
     l0 = evaluate_l0(candidate, EvidenceBundle(merged=report.catalogs["review"]))
+    # 2026Q4 is the current period; the 2026 annual report cannot exist before 2026-12-31.
     assert [flag.text for flag in l0.flagged_dates] == [
         "2026-11-17",
         "2026年12月2日",
-        "2026Q4",
         "2026年报",
         "2027年三季报",
     ]
@@ -189,6 +189,40 @@ def test_l0_date_numeric_and_citation_checks(report):
         zip(SECTION_TITLES, (True, True, False, False, False), strict=True)
     )
     assert l0.cost_metrics.total_cost_cny is None
+
+
+@pytest.mark.parametrize(
+    ("cutoff", "text", "flagged"),
+    [
+        # Period mentions: flagged only when the period starts after the cutoff.
+        (date(2026, 12, 22), "2026年四季度", False),
+        (date(2026, 12, 22), "2026Q4", False),
+        (date(2026, 12, 22), "2026年下半年", False),
+        (date(2026, 12, 22), "2026年全年", False),
+        (date(2026, 12, 22), "2027年一季度", True),
+        (date(2026, 12, 22), "2027Q1", True),
+        (date(2026, 5, 1), "2026年下半年", True),
+        # Report names: flagged when the report period ends after the cutoff.
+        (date(2026, 12, 22), "2026年年报", True),
+        (date(2026, 12, 22), "2026年年度报告", True),
+        (date(2026, 12, 22), "2026年第四季度报告", True),
+        (date(2026, 12, 22), "2026年三季报", False),
+        (date(2026, 12, 22), "2026年半年度报告", False),
+        (date(2026, 11, 16), "2026年年报", True),
+        (date(2026, 11, 16), "2026年三季报", False),
+        (date(2026, 11, 16), "2026Q4报告", True),
+        (date(2026, 8, 1), "2026年中报", False),
+        (date(2026, 6, 1), "2026年半年报", True),
+        # Explicit dates after the cutoff are always flagged.
+        (date(2026, 12, 22), "2026年12月31日", True),
+        (date(2026, 12, 22), "2026-12-22", False),
+    ],
+)
+def test_l0_flags_reports_by_period_end_and_periods_by_start(report, cutoff, text, flagged):
+    candidate = NormalizedReport(**{**META, "cutoff_date": cutoff}, sections=(text, "", "", "", ""))
+    l0 = evaluate_l0(candidate, EvidenceBundle(merged=report.catalogs["review"]))
+    assert [flag.text for flag in l0.flagged_dates] == ([text] if flagged else [])
+    assert l0.future_leakage_count == int(flagged)
 
 
 def test_cc_links_titles_and_empty_denominators():

@@ -675,3 +675,36 @@ def test_model_usage_groups_attempts_and_keeps_missing_usage_unknown() -> None:
     assert usage.explanation.elapsed_ms.value is None
     assert _model_usage(None, None) is None
     assert _model_usage(None, explanation).research_total is None
+
+
+def test_explanation_usage_survives_a_deadline_after_the_response() -> None:
+    from datetime import datetime, timezone
+
+    from tradingagents.agents.schemas._report_explanation import ExplanationAttempt, ExplanationJob
+    from tradingagents.web.audit_projection import _model_usage
+
+    common = {"job_id": "job", "run_id": RUN_ID, "base_record_sha256": "a" * 64, "targets_sha256": "b" * 64,
+              "config_sha256": "c" * 64, "language": "Chinese", "model": "m", "state": "failed",
+              "reason_code": "deadline_exceeded"}
+    # Usage arrives with the response; the deadline then leaves the outcome unknown.
+    single = ExplanationJob(**common, attempts=(ExplanationAttempt(
+        phase="main", dispatched_at="2026-12-22T07:45:32+00:00", outcome="unknown",
+        input_tokens=18139, output_tokens=27227),))
+    batched = ExplanationJob(**common, batch_policy="batched-explanations-v1",
+                             target_hashes={"insight:a": "d" * 64, "insight:b": "e" * 64},
+                             deadline_at=datetime(2026, 12, 22, tzinfo=timezone.utc), attempts=(
+        ExplanationAttempt(phase="main", batch_index=0, target_ids=("insight:a",),
+                           dispatched_at="2026-12-22T07:45:32+00:00", outcome="received",
+                           input_tokens=900, output_tokens=90),
+        ExplanationAttempt(phase="main", batch_index=1, target_ids=("insight:b",),
+                           dispatched_at="2026-12-22T07:45:33+00:00", outcome="unknown"),))
+
+    row = _model_usage(None, single).explanation
+    assert (row.calls, row.failed_calls) == (1, 0)
+    assert row.input_tokens.model_dump() == {"value": 18139, "known_attempts": 1}
+    assert row.output_tokens.model_dump() == {"value": 27227, "known_attempts": 1}
+    # Explanation attempts record no cache counters or settle time.
+    assert row.cached_tokens.value is None and row.elapsed_ms.value is None
+    row = _model_usage(None, batched).explanation
+    assert row.calls == 2
+    assert row.input_tokens.model_dump() == {"value": 900, "known_attempts": 1}

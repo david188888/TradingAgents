@@ -14,7 +14,7 @@ The native input is the saved `InsightReport` JSON, not reader Markdown. Outputs
 
 For Claude Code pass `--source-type claude_code`, a Markdown `--report`, `--company-name`, `--ticker`, `--cutoff-date`, the shared official `--merged` catalog and the archived `--cc-evidence`. Use the five canonical headings or the supported Chinese aliases. The CC path has fixture coverage only, not an actual CC run. Only explicit URLs and quoted announcement titles are extracted, so an implicit source mention may go undetected.
 
-L0 flags candidates, not verified leakage: before a period end a stated period is flagged even when the sentence is forward-looking, and after it the label alone does not date disclosure. Numeric matching is a same-unit search within 1% of saved values, plus the exact deterministic display of a saved anchor; it does not confirm the metric, date or source. Rates with zero mentions or citations are null. A known model-cost subtotal is never reported as complete cost.
+L0 flags candidates, not verified leakage: a report name (年报, 半年报, 三季报, 季度报告 …) is flagged when its period ends after the cutoff, since the document cannot exist yet; a period mention (2026年四季度, 2026Q4, 下半年, 全年) only when the period starts after the cutoff; an explicit date when it is after the cutoff. A past report label alone does not date disclosure. Numeric matching is a same-unit search within 1% of saved values, plus the exact deterministic display of a saved anchor; it does not confirm the metric, date or source. Rates with zero mentions or citations are null. A known model-cost subtotal is never reported as complete cost.
 
 ## 2. Build blind packs
 

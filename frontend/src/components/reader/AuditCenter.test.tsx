@@ -245,8 +245,27 @@ describe("AuditCenter", () => {
     expect(screen.getByText("已发布研究报告")).toBeInTheDocument();
     expect(screen.getByText(/技术记录完整不代表研究判断可靠/)).toBeInTheDocument();
     expect(screen.getByText("经营研究部分输出未形成可采纳观点。")).toHaveAttribute("title", "operating_quality_partial");
+    expect(screen.getByRole("listitem", {name: "经营研究部分输出未形成可采纳观点。"})).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", {name: /operating_quality_partial|global_/})).toBeNull();
     expect(screen.getByText("官方经营与财务明细：部分可用。公告正文只保存了选定页摘录，不是全文。")).toBeInTheDocument();
     expect(screen.queryByText(/global_coverage/)).toBeNull();
+    expect(screen.getByText("部分资料未获取或只部分可用，见下列限制。")).toBeInTheDocument();
+    expect(screen.queryByText(/未记录额外的来源获取失败|未列出未知项/)).toBeNull();
+  });
+
+  it("states missing gaps and failed stages only when the saved data says so", () => {
+    const count = {value:0,completeness:"complete",basis:"test"} as const;
+    const role = {actor_id:"native.x",label:"",origin:"model",purpose:"",reason_code:null,output_count:null,output_sequence:null,main_budget:count,sdk_main:count,sdk_repair:count} as const;
+    const process: ReaderProcessDTO = {schema_version:1,run_id:summary.run_id,source_sequence:24,profile:"evidence_v1",workflow_version:"evidence-production-v9",availability:"ready",reason_code:null,question_origin:"default",primary_selection:"not_recorded",counts:{main_budget:count,repair_budget:count,sdk_main:count,sdk_repair:count,sdk_total:count,data_capability:count,data_http:count},source_failures:[],roles:[
+      {...role,role_key:"market_context",status:"completed",output_availability:"available"},
+      {...role,role_key:"response_market_context",status:"failed",output_availability:"available"},
+    ],model_failures:[]};
+    const record: InsightReportDTO = {schema_version:"insight-research-v1",construction:"native",run_id:summary.run_id,ticker:"000338.SZ",mode:"company_research",analysis_date:"2026-08-11",catalogs:{},insights:[],reviews:[],responses:[],synthesis:null,gaps:[],stages:{},focus_question:null,focus_insights:[],superseded_ids:[],search_requests:{}};
+    mockedResearch.mockReturnValue({process,record:{state:"insight_ready",schema_version:1,run_id:summary.run_id,record},loading:false,error:false,retry});
+    render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
+    expect(screen.getByText("未记录资料获取缺口或流程限制；这不能证明公司没有风险。")).toBeInTheDocument();
+    expect(screen.getAllByText("已发布，可回顾")).toHaveLength(1);
+    expect(screen.getByText("本环节未完成，未形成可采用的结果")).toBeInTheDocument();
   });
 
   it("names technical stages with the shared Chinese role labels", () => {
@@ -259,6 +278,17 @@ describe("AuditCenter", () => {
     expect(screen.getByText("证据冻结")).toBeInTheDocument();
     expect(screen.getByText("已跳过")).toBeInTheDocument();
     expect(screen.queryByText(/Market context|Evidence freeze|skipped/)).toBeNull();
+    expect(screen.getByText("运行 · 已完成")).toBeInTheDocument();
+    expect(screen.getByText("公司研究")).toBeInTheDocument();
+    expect(screen.queryByText(/RUN|COMPLETED|company_research/)).toBeNull();
+    expect(screen.getByText("目录")).toBeInTheDocument();
+    expect(screen.getByText("审计中心 · 研究检查")).toBeInTheDocument();
+    expect(screen.queryByText(/Audit Center|Index|seq \d/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Prompt 与配置/ }));
+    expect(screen.getByText("Prompt 快照")).toBeInTheDocument();
+    expect(screen.getByText("生效配置")).toBeInTheDocument();
+    expect(screen.getAllByText(/已脱敏/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Prompt snapshots|· redacted/)).toBeNull();
   });
 
   it("shows a neutral state while the research record is still loading", () => {
@@ -266,6 +296,8 @@ describe("AuditCenter", () => {
     render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
     expect(screen.getByText("正在核对研究结果…")).toBeInTheDocument();
     expect(screen.queryByText(/未能核验/)).toBeNull();
+    expect(screen.getByText("正在读取环节记录…")).toBeInTheDocument();
+    expect(screen.queryByText(/没有可核验的研究环节记录/)).toBeNull();
   });
 
   it("counts effective insights separately from revised history", () => {
