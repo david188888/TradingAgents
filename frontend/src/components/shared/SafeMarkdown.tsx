@@ -11,7 +11,7 @@
  * stays inert. Anchor hrefs are restricted to http/https in the component
  * override without widening the sanitize schema.
  *
- * Optional citations: bracketed saved references such as `[I1]` or `[E12]`
+ * Optional citations: bracketed saved references such as `[I1]`, `[E12]` or `[NUM3]`
  * become internal `#cite-` links before parsing, and the caller decides how
  * each resolvable reference renders. Unresolved references stay plain text.
  */
@@ -27,7 +27,7 @@ export interface SafeMarkdownProps {
   citations?: (ref: string) => React.ReactNode | null;
 }
 
-const CITATION = /\[([IE]\d+)\](?!\()/g;
+const CITATION = /\[((?:[IE]|NUM)\d+)\](?!\()/g;
 // Context keeps the `a` override a stable component, so citation buttons are not remounted.
 const Citations = createContext<SafeMarkdownProps["citations"]>(undefined);
 

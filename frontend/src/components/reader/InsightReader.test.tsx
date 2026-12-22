@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InsightReportDTO } from "../../api/contracts";
 import { InsightReader } from "./InsightReader";
 import { NativeResearchPage } from "./NativeResearchPage";
-import { cleanRowLabel, formatAmount, numericLabel, readableFact, readableRendered } from "./readerNumbers";
+import { cleanRowLabel, compactAnchors, formatAmount, numericLabel, readableFact, readableRendered } from "./readerNumbers";
 import { sourceLabel } from "./readerSources";
 
 vi.mock("../../hooks/useReportExplanation", () => ({ useReportExplanation: () => ({response: null, error: false}) }));
@@ -29,6 +29,31 @@ const report: InsightReportDTO = {
     fact_ids: ["fact-a"], source_ids: ["source-a"], numeric_ids: [], issues: [] }],
   reviews: [], responses: [], synthesis: null, focus_question: null, focus_insights: [], superseded_ids: [], search_requests: {},
 };
+
+const inventory = {
+  anchor_id: "num.inventory", definition_key: "financial.balancesheet.inventories", label: "存货", subject: "002130.SZ",
+  basis: "actual_reported" as const, value: "1139000000", unit: "CNY", required_fact_ids: ["fact-a"], input_evidence_ids: ["source-a"],
+  snapshot_id: "snapshot-a", metadata: {report_period: "2025-09-30", source_basis: "合并报表，期间长度未另行认定"},
+  lineage: {kind: "source" as const}, limitations: [],
+};
+// Text exactly as research/numeric_catalog.py `render_numeric_anchor` writes it.
+const inventoryText = "002130.SZ · 2025-09-30报告期 · 口径 合并报表，期间长度未另行认定 · 存货 11.39亿元（实际披露）";
+const payables = {
+  ...inventory, anchor_id: "num.payables", definition_key: "official.cash_bridge.operating_payables.previous",
+  label: "经营性应付项目的增加（减少以“－”号填", basis: "accounting_check" as const, value: "37000000",
+  metadata: {frequency: "H1", page: 182, raw_unit: "元", report_period: "2025-06-30", observation_role: "previous"},
+};
+const payablesText = "002130.SZ · 2025-06-30（H1） · 上年同期 · 经营性应付项目的增加（减少以“－”号填 0.37亿元（会计核查，不证明经济因果）";
+
+describe("inline numeric bindings", () => {
+  it("compacts saved anchor fragments and keeps unmatched text", () => {
+    expect(compactAnchors(`存货余额${inventoryText}逐期上升`, [inventory], () => "[M]")).toBe("存货余额存货 11.39 亿元[M]逐期上升");
+    expect(compactAnchors(`上年同期为${payablesText}。`, [payables])).toBe("上年同期为上年同期经营性应付项目增加 0.37 亿元。");
+    // A different value is not this anchor: the saved fragment stays.
+    const other = inventoryText.replace("11.39", "12.33");
+    expect(compactAnchors(other, [inventory])).toBe(other);
+  });
+});
 
 describe("numeric labels", () => {
   it("shows clean Chinese labels for cut or annotated official PDF rows", () => {
@@ -209,6 +234,24 @@ describe("Insight Reader", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector(".ir-drawer-backdrop")).toBeNull();
     expect(cite).toHaveFocus();
+  });
+
+  it("renders inline numbers compactly with a marker that opens their saved context", () => {
+    const record = structuredClone(report);
+    record.catalogs.operating_quality.numbers.push({ref: "N1", anchor: inventory});
+    record.insights[0].numeric_ids = ["num.inventory"];
+    record.insights[0].rendered = {...record.insights[0].rendered, claim: `存货余额${inventoryText}上升`, reasoning: `存货${inventoryText}。`};
+    render(<InsightReader record={record}/>);
+    expect(document.querySelector(".ir-insight h4")).toHaveTextContent("存货余额存货 11.39 亿元ⓘ上升");
+    expect(document.body.textContent).not.toContain("期间长度未另行认定");
+    const marks = screen.getAllByRole("button", {name: /^查看数值口径：002130\.SZ · 2025-09-30报告期/});
+    expect(marks).toHaveLength(2);
+    expect(marks[0].getAttribute("title")).toContain("口径 合并报表，期间长度未另行认定 · 存货 11.39 亿元（实际披露）");
+    fireEvent.click(marks[1]);
+    const dialog = screen.getByRole("dialog", {name: "查看数值依据"});
+    expect(within(dialog).getByText("存货").closest("section")).toHaveClass("is-focus");
+    expect(within(dialog).getByText(/报告期 2025-09-30/)).toBeTruthy();
+    expect(within(dialog).getByRole("heading", {level: 3}).nextElementSibling).toHaveTextContent("存货余额存货 11.39 亿元上升");
   });
 
   it("closes the evidence drawer on Escape from any target and leaves no backdrop", () => {

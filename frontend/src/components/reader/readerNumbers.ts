@@ -98,13 +98,72 @@ const DUPLICATE_CONTEXT = /（([^（）·]+ · \d{4}-\d{2}-\d{2})(?: · [^（）
  * date; a model-written parenthetical repeating that context is dropped, and
  * the `qfq`/`hfq` price-basis codes are labelled. Saved text stays unchanged.
  */
-export function readableRendered(text: string): string {
-  return text.replace(DUPLICATE_CONTEXT, (match, context: string, offset: number) =>
-    text.slice(Math.max(0, offset - 160), offset).includes(context) ? "" : match)
+export function readableRendered(text: string, compact: (text: string) => string = value => value): string {
+  return compact(text.replace(DUPLICATE_CONTEXT, (match, context: string, offset: number) =>
+    text.slice(Math.max(0, offset - 160), offset).includes(context) ? "" : match))
     .replace(/\b(qfq|hfq)\b/g, code => PRICE_BASIS[code]);
 }
 
-// Mirrors research/numeric_catalog.py `_BASIS_LABELS`.
+// Unit text and fixed digits of `render_numeric_anchor`; `null` digits print the saved value as is.
+function renderedUnit(unit: string): [string, number, number | null] {
+  if (unit === "CNY") return ["亿元", 1e-8, 2];
+  if (unit === "CNY_YI") return ["亿元", 1, 2];
+  if (unit === "CNY/share") return ["元/股", 1, 4];
+  if (unit === "return_fraction" || unit === "signed_return_fraction" || unit === "ratio") return ["%", 100, 2];
+  if (unit === "%" || unit === "percent") return ["%", 1, 2];
+  if (unit === "multiple" || unit === "倍") return ["倍", 1, 2];
+  if (unit === "dimensionless") return ["（无量纲）", 1, 2];
+  return [unit, 1, null];
+}
+
+/** The context and label text `render_numeric_anchor` writes before the number. */
+export function renderedAnchorPrefix(anchor: NumericAnchorV1DTO): string {
+  const meta = anchor.metadata;
+  const parts = [anchor.subject];
+  if ("report_period" in meta) parts.push(meta.report_period + ("frequency" in meta ? `（${meta.frequency}）` : "报告期"));
+  if ("prior_period" in meta) parts.push(`对比上年同期 ${meta.prior_period}`);
+  if ("observation_role" in meta) parts.push(meta.observation_role === "current" ? "本期" : "上年同期");
+  if ("forecast_year" in meta) parts.push(`${meta.forecast_year}年预测`);
+  if ("published" in meta) parts.push(`报告发布 ${meta.published}`);
+  if ("as_of" in meta) parts.push(String(meta.as_of));
+  if ("quote_timestamp" in meta) parts.push(`报价时间 ${meta.quote_timestamp}`);
+  if (meta.quote_basis === "unsettled_session_snapshot") parts.push("尚未结算快照，非收盘价");
+  if ("window_start" in meta && "window_end" in meta) parts.push(`历史窗口 ${meta.window_start} 至 ${meta.window_end}`);
+  if ("sample_size" in meta) parts.push(`样本 ${meta.sample_size}`);
+  if ("tail_sample_size" in meta) parts.push(`尾部样本 ${meta.tail_sample_size}`);
+  for (const [key, label] of [["price_basis", "价格口径"], ["adjustment_anchor", "复权锚点"], ["source_basis", "口径"]]) {
+    if (key in meta) parts.push(`${label} ${meta[key]}`);
+  }
+  if ("check_status" in meta) parts.push(`检查状态 ${meta.check_status}`);
+  return `${parts.join(" · ")} · ${anchor.label} `;
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Display-only: replace each inline numeric binding written by `render_numeric_anchor`
+ * ("subject · period · basis · label value（basis）") with a compact "label value" and the
+ * caller's marker. Only fragments that match a given anchor exactly, value included, change.
+ */
+export function compactAnchors(text: string, anchors: NumericAnchorV1DTO[], marker: (anchor: NumericAnchorV1DTO) => string = () => ""): string {
+  let result = text;
+  for (const anchor of anchors) {
+    const prefix = renderedAnchorPrefix(anchor);
+    if (!result.includes(prefix)) continue;
+    const [unit, scale, digits] = renderedUnit(anchor.unit);
+    const pattern = new RegExp(`${escapeRegExp(prefix)}(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)${escapeRegExp(unit)}（${escapeRegExp(BASIS[anchor.basis])}）`, "g");
+    const expected = Number(anchor.value) * scale;
+    result = result.replace(pattern, (match, number: string) => {
+      const same = digits === null ? number === anchor.value : Math.abs(Number(number) - expected) <= 0.5 * 10 ** -digits + 1e-9;
+      if (!same) return match;
+      const label = (anchor.metadata.observation_role === "previous" ? "上年同期" : "") + numericLabel(anchor);
+      return `${label} ${number}${unit === "%" ? "" : " "}${unit}${marker(anchor)}`;
+    });
+  }
+  return result;
+}
+
+// Mirrors research/numeric_catalog.py `_BASIS_LABELS`; also the rendered basis text.
 export const BASIS: Record<NumericAnchorV1DTO["basis"], string> = {
   actual_reported: "实际披露", observed_quote: "行情观察", institution_forecast: "机构预测，非已实现",
   computed_statistic: "代码计算", accounting_check: "会计核查，不证明经济因果", valuation_reference: "假设参考，非内在价值",
