@@ -198,11 +198,13 @@ def test_terminal_publishes_real_insight_report_and_completed_resume_is_read_onl
     assert len(calls) == count
 
 
-def test_new_cli_research_defaults_to_perplexity_with_credentials_and_respects_opt_out(monkeypatch):
+def test_new_cli_research_keeps_verification_off_by_default_and_respects_opt_in(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     assert cli_config.build_request({}, ticker="002130").effective_config.get("jev_verification_enabled") is False
     monkeypatch.setenv("OPENROUTER_API_KEY", "offline-openrouter")
-    effective = cli_config.build_request({}, ticker="002130").effective_config
+    assert cli_config.build_request({}, ticker="002130").effective_config["jev_verification_enabled"] is False
+    effective = cli_config.build_request({"run": {"jev_verification_enabled": True}},
+                                         ticker="002130").effective_config
     assert effective["jev_verification_enabled"] is True
     assert effective["jev_model"] == "perplexity/pplx-decider-flash-v1.3:free"
     assert effective["jev_fallback_model"] == "typesafe/jev-1.14"

@@ -102,7 +102,7 @@ it("can configure a provider without preset models and clears custom IDs on a pr
   expect(result.current.buildRequest()?.quick_think_llm).toBe("gpt-4o-mini");
 });
 
-it("defaults to Perplexity when an OpenRouter key exists and sends explicit opt-out", async () => {
+it("keeps verification off by default even with an OpenRouter key and sends explicit opt-in", async () => {
   const {result} = await mount();
   expect(result.current.buildRequest()?.jev_verification_enabled).toBe(false);
   act(() => result.current.setJevVerificationEnabled(true));
@@ -112,6 +112,8 @@ it("defaults to Perplexity when an OpenRouter key exists and sends explicit opt-
   config.configured_keys.openrouter = true;
   mockedGetConfig.mockResolvedValue(config);
   const enabled = await mount(config);
+  expect(enabled.result.current.buildRequest()?.jev_verification_enabled).toBe(false);
+  act(() => enabled.result.current.setJevVerificationEnabled(true));
   expect(enabled.result.current.buildRequest()).toMatchObject({
     jev_verification_enabled: true, jev_model: "perplexity/pplx-decider-flash-v1.3:free"});
   act(() => enabled.result.current.setJevVerificationEnabled(false));

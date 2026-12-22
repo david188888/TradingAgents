@@ -15,7 +15,7 @@
 - **A 股证据链与可核查数值**：身份与量化数据优先使用专用公开接口，交易日历按官方月历→指数日期与通达信见证→Tushare 备源的顺序核对，来源、时点与覆盖限制随证据保留。模型只挑选短证据编号和数值标记，引用由程序解析，数值由程序计算并按主体、单位、期间与来源确定性渲染；未绑定的数量不能通过核验。详见[A 股数据能力](docs/operations/a-share-data-capabilities.md)与[研究合同](docs/contracts/research-record.md#insight-first-v9)。
 - **隔离分工的多 Agent V9 研究与分阶段模型路由**：经营、事件、市场专项各自独立提案，互不读取他人草稿；需要质疑的观点最多经过一轮质疑与回应，再由综合 Agent 权衡依据与反证。专项、质疑、综合等阶段可分别指定供应商、模型与思考／推理强度，除默认 DeepSeek 与 ChatGPT 订阅外，还支持 OpenAI、Anthropic、Google、xAI、阿里云百炼、通义千问、智谱、MiniMax、腾讯混元、小米 MiMo、OpenRouter、Azure 与 Ollama，避免单一模型视角。
 - **受限补证：结构化能力目录 + 双路联网搜索**：专项 Agent 可在证据缺口明确时请求结构化能力目录——CNINFO 公告检索、股东户数、互动问答、估值历史、北向资金、龙虎榜、增减持、一致预期；该通道独立于联网搜索开关，失败或拒绝会作为类型化缺口保留。新闻、行业、政策与竞争材料则由 DeepSeek/Tavily 双路检索。补证有轮次与调用预算，结果合格后才重开受影响专项。详见[双路搜索](docs/contracts/dual-search-research.md)。
-- **决策核验与可追溯阅读**：配置 `OPENROUTER_API_KEY` 后，新研究默认用 Perplexity Decider Flash 核验证据、推理与冲突，主备模型依次尝试，达标观点跳过质疑；核验无法完成时研究不进入综合。Web Reader、审计中心、独立通俗解读与 Markdown 共用同一份保存记录，研究中即可查看各环节通过校验的产物，阅读不重新取数或调用模型。详见 [Web 操作](docs/operations/evidence-research.md)与[阅读边界](docs/contracts/report-explanation.md)。
+- **决策核验与可追溯阅读**：新研究默认不核验；配置 `OPENROUTER_API_KEY` 并手动开启后，用 Perplexity Decider Flash 核验证据、推理与冲突，主备模型依次尝试，达标观点跳过质疑；核验无法完成时研究不进入综合。Web Reader、审计中心、独立通俗解读与 Markdown 共用同一份保存记录，研究中即可查看各环节通过校验的产物，阅读不重新取数或调用模型。详见 [Web 操作](docs/operations/evidence-research.md)与[阅读边界](docs/contracts/report-explanation.md)。
 - **稳健交付与本地边界**：基础资料与合格观点独立保留，坏条目只修复一次、不拖累同组观点；综合依据不足时暂不评级，资料缺口必须明示。CLI 与 Web 共用同一个 V9 执行器，Web 支持批量公司与断点恢复。产品只做本地研究：Web 仅绑定 `127.0.0.1`，运行记录保存在 `~/.tradingagents/`，不生成订单或目标仓位。
 
 ## 整体架构与 Agent 设计

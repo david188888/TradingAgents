@@ -837,7 +837,7 @@ def _configuration_payload(
             "quick_think_llm": DEFAULT_CONFIG.get("quick_think_llm"),
             "deep_think_llm": DEFAULT_CONFIG.get("deep_think_llm"),
             "output_language": DEFAULT_CONFIG.get("output_language", "English"),
-            "jev_verification_enabled": configured.get("openrouter", False),
+            "jev_verification_enabled": False,
             "jev_model": DEFAULT_DECISION_MODEL,
         },
     }

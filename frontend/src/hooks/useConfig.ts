@@ -58,7 +58,7 @@ export function useConfig() {
       setQuickCustomModelId(quick === "custom" || provider?.models.quick.some(m => m.id === quick) ? "" : quick);
       setDeepCustomModelId(deep === "custom" || provider?.models.deep.some(m => m.id === deep) ? "" : deep);
       setOutputLanguage(c.defaults.output_language);
-      setJevVerificationEnabled(c.defaults.jev_verification_enabled ?? c.configured_keys.openrouter === true);
+      setJevVerificationEnabled(c.defaults.jev_verification_enabled ?? false);
       if (c.defaults.jev_model) setJevModel(c.defaults.jev_model);
     }).catch(e => { if (!cancelled) setError(e instanceof Error ? e : new Error(String(e))); });
     return () => { cancelled = true; };
