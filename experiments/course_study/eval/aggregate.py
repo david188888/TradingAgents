@@ -11,6 +11,7 @@ from tradingagents.agents.schemas._insight import InsightReport
 from tradingagents.runtime.research_checkpoint import load_checkpoint
 from tradingagents.runtime.store import RunStore
 
+from .normalize import evaluation_catalog
 from .schemas import DIMENSIONS, WEIGHTS, PairJudgement, SingleJudgement, pair_task_ids
 from .validate_judge import load_json, validate
 
@@ -172,7 +173,7 @@ def jev_analysis(judgements, blind, *, threshold=0.5):
         state = _load_state(record['run_store'], native.run_id)
         if state is None or not state.get('insight.jev_verifications'):
             continue
-        merged = native.catalogs['review']
+        merged = evaluation_catalog(native)
         fact_of_ref = {card.ref: card.fact_id for card in merged.evidence}
         active = {item.insight_id: item for item in native.insights if item.status == 'accepted'}
         cleared = {key for key, value in state['insight.jev_verifications'].items()

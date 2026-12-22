@@ -49,3 +49,6 @@ uv run python -m experiments.course_study.eval.aggregate \
 `aggregate` rebuilds the result tables from the archived judgments without new model calls.
 The as-run code state of the core batch is tagged `course-study-as-run`; this folder is the same
 code reorganized for the merge into `main`.
+
+L0 citation checks before 2026-12-22 could count numeric anchors of Insights still bound to a
+pre-supplement catalog as invalid citations; they now resolve through each Insight's bound catalog.

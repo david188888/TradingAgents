@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Literal
 
-from tradingagents.agents.schemas._insight import InsightReport
+from tradingagents.agents.schemas._insight import InsightCatalog, InsightReport
 from tradingagents.agents.schemas._verification_plan import canonical_sha256
 from tradingagents.research.numeric_catalog import render_numeric_anchor
 
@@ -92,8 +92,51 @@ def _cc_sections(markdown: str) -> list[str]:
     return ["\n".join(lines).strip() for lines in sections]
 
 
+def evaluation_catalog(report: InsightReport) -> InsightCatalog:
+    """The review catalog plus the entries of older catalogs that accepted Insights stay bound to.
+
+    Numeric anchor IDs include the evidence snapshot, so an Insight that was not re-reviewed after a
+    supplement cites anchors the review catalog lacks; they remain valid citations of its own catalog.
+    Added entries get fresh refs after the review catalog's own.
+    """
+    review = report.catalogs["review"]
+    catalogs = {
+        canonical_sha256(cat.model_dump(mode="json")): cat for cat in report.catalogs.values()
+    }
+    sources = {source.evidence_id: source for source in review.sources}
+    evidence = {card.fact_id: card for card in review.evidence}
+    numbers = {entry.anchor.anchor_id: entry for entry in review.numbers}
+    last = {
+        prefix: max((int(entry.ref[1:]) for entry in entries if entry.ref[1:].isdigit()), default=0)
+        for prefix, entries in (("E", review.evidence), ("N", review.numbers))
+    }
+
+    def fresh(prefix):
+        last[prefix] += 1
+        return f"{prefix}{last[prefix]}"
+
+    for item in report.insights:
+        if item.status != "accepted":
+            continue
+        origin = catalogs[item.catalog_id]
+        sources.update((s.evidence_id, s) for s in origin.sources if s.evidence_id not in sources)
+        for card in origin.evidence:
+            if card.fact_id not in evidence:
+                evidence[card.fact_id] = card.model_copy(update={"ref": fresh("E")})
+        for entry in origin.numbers:
+            if entry.anchor.anchor_id not in numbers:
+                numbers[entry.anchor.anchor_id] = entry.model_copy(update={"ref": fresh("N")})
+    return review.model_copy(
+        update={
+            "sources": tuple(sources.values()),
+            "evidence": tuple(evidence.values()),
+            "numbers": tuple(numbers.values()),
+        }
+    )
+
+
 def _native_sections(report: InsightReport) -> list[str]:
-    merged = report.catalogs["review"]
+    merged = evaluation_catalog(report)
     fact_refs = {entry.fact_id: entry.ref for entry in merged.evidence}
     numeric_refs = {entry.anchor.anchor_id: entry.ref for entry in merged.numbers}
     catalogs = {

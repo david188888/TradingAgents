@@ -16,7 +16,7 @@ from pathlib import Path
 from time import monotonic
 
 from experiments.course_study.eval.l0_rules import evaluate_l0
-from experiments.course_study.eval.normalize import normalize_report
+from experiments.course_study.eval.normalize import evaluation_catalog, normalize_report
 from experiments.course_study.eval.schemas import EvidenceBundle
 from experiments.replay import evidence_boundary
 from scripts.summarize_v9_usage import summarize
@@ -122,7 +122,7 @@ def _metrics(report, checkpoint, rates, parent_checkpoint):
     accepted = [item for item in report.insights if item.status == 'accepted']
     synthesis = report.synthesis
     normalized = normalize_report('tradingagents', report, anon_id='RPT-000', company_name=report.ticker)
-    l0 = evaluate_l0(normalized, EvidenceBundle(merged=report.catalogs['review']))
+    l0 = evaluate_l0(normalized, EvidenceBundle(merged=evaluation_catalog(report)))
     priced = summarize(checkpoint, rates or {'models': {}}, parent_checkpoint=parent_checkpoint)
     return {
         'usage': usage.model_dump(mode='json'),

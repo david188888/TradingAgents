@@ -74,9 +74,9 @@ fewer supplements than the parent did; compare the hit and gap counts alongside 
 
 A served supplement creates a new evidence snapshot, and numeric anchor IDs include the snapshot ID. As
 in a product run, a role that is not re-reviewed keeps its Insights bound to its earlier catalog, while
-the review catalog holds only the latest anchors. The L0 check resolves numbers against the review
-catalog, so those Insights' numeric citations count as invalid citations; the product parent shows the
-same effect. Treat L0 citation counts of `cached` children with supplement hits accordingly.
+the review catalog holds only the latest anchors. The L0 check resolves each Insight's citations through
+its bound catalog ([`evaluation_catalog`](../course_study/eval/README.md#1-normalize-and-screen-one-report-l0)),
+so those citations stay valid.
 
 In both modes each child records its mode (`supplements`) and every request with `hit` true or false in
 `replay_summary.json` (`supplement_replay`), in its checkpoint (`replay.web_search.round.<n>`,
