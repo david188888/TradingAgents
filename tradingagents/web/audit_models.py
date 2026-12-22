@@ -58,12 +58,48 @@ class AuditSectionSummary(_AuditModel):
     item_count: int = Field(ge=0)
 
 
+class AuditUsageMetric(_AuditModel):
+    """Sum over attempts that reported the counter; ``None`` when none did (unknown, never zero)."""
+
+    value: int | None = Field(ge=0)
+    known_attempts: int = Field(ge=0)
+
+
+class AuditUsageRow(_AuditModel):
+    stage_id: Literal[
+        "initial_research",
+        "supplement_review",
+        "decision_verification",
+        "challenge_response",
+        "synthesis",
+        "repair",
+        "focus_response",
+        "research_total",
+        "plain_explanation",
+    ]
+    label: str
+    calls: int = Field(ge=0)
+    failed_calls: int = Field(ge=0)
+    input_tokens: AuditUsageMetric
+    output_tokens: AuditUsageMetric
+    cached_tokens: AuditUsageMetric
+    elapsed_ms: AuditUsageMetric
+
+
+class AuditModelUsage(_AuditModel):
+    # ``research_total`` is None when the run saved no research budget ledger.
+    stages: tuple[AuditUsageRow, ...] = ()
+    research_total: AuditUsageRow | None = None
+    explanation: AuditUsageRow | None = None
+
+
 class AuditCounts(_AuditModel):
     stages: int = Field(ge=0)
     roles: int = Field(ge=0)
     turns: int | None = Field(ge=0)
     model_calls: int | None = Field(ge=0)
     native_counts: NativeCounts | None = None
+    model_usage: AuditModelUsage | None = None
     tool_calls: int = Field(ge=0)
     artifacts: int = Field(ge=0)
     prompts: int = Field(ge=0)

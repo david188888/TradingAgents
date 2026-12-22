@@ -531,12 +531,46 @@ export interface AuditRunSummaryDTO {
   data_quality: "healthy" | "limited" | "conflicted" | "unknown";
 }
 
+/** Sum over attempts that reported the counter; `value` null means unknown, never zero. */
+export interface AuditUsageMetricDTO {
+  value: number | null;
+  known_attempts: number;
+}
+
+export interface AuditUsageRowDTO {
+  stage_id:
+    | "initial_research"
+    | "supplement_review"
+    | "decision_verification"
+    | "challenge_response"
+    | "synthesis"
+    | "repair"
+    | "focus_response"
+    | "research_total"
+    | "plain_explanation";
+  label: string;
+  calls: number;
+  failed_calls: number;
+  input_tokens: AuditUsageMetricDTO;
+  output_tokens: AuditUsageMetricDTO;
+  cached_tokens: AuditUsageMetricDTO;
+  elapsed_ms: AuditUsageMetricDTO;
+}
+
+export interface AuditModelUsageDTO {
+  stages: AuditUsageRowDTO[];
+  /** Null when the run saved no research budget ledger. */
+  research_total: AuditUsageRowDTO | null;
+  explanation: AuditUsageRowDTO | null;
+}
+
 export interface AuditCountsDTO {
   stages: number;
   roles: number;
   turns: number | null;
   model_calls: number | null;
   native_counts?: NativeCountsDTO | null;
+  model_usage?: AuditModelUsageDTO | null;
   tool_calls: number;
   artifacts: number;
   prompts: number;

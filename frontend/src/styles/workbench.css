@@ -3927,6 +3927,10 @@ td.input-ref {
 .audit-stage-ledger article small,
 .audit-stage-ledger article em { color: var(--faint); font-size: 10px; font-style: normal; }
 .audit-stage-ledger article[data-highlighted="true"] { margin: 0 -8px; padding-right: 12px; padding-left: 12px; background: var(--accent-soft); }
+.audit-usage-scroll { overflow-x: auto; }
+.audit-usage td:not(:first-child),
+.audit-usage th:not(:first-child) { text-align: right; white-space: nowrap; }
+.audit-usage tr[data-total="true"] td { font-weight: 600; }
 
 .audit-item-list,
 .audit-prompt-config { display: grid; gap: 8px; padding-top: 18px; }
