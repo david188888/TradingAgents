@@ -15,6 +15,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from tradingagents.agents.schemas._verification_plan import (
+    BASELINE_FIELD_REGISTRY,
+    DETAIL_FIELD_REGISTRY,
+)
 from tradingagents.dataflows.company_resolution import resolve_input_candidates
 from tradingagents.dataflows.symbol_utils import normalize_symbol
 from tradingagents.dataflows.ticker_utils import normalize_ticker_symbol
@@ -820,6 +824,9 @@ def _configuration_payload(
         "stage_model_efforts": {provider: [e for e in _EFFORT_ORDER if e in values]
                                 for provider, (_key, values) in EFFORT_CONFIG_KEYS.items()},
         "stage_thinking_models": STAGE_THINKING_MODELS,
+        # Reader display labels for saved `table.field` financial codes; fact text is unchanged.
+        "financial_field_labels": {f"{table}.{field}": label for field, (table, label, _code)
+                                   in (*BASELINE_FIELD_REGISTRY.items(), *DETAIL_FIELD_REGISTRY.items())},
         "checkpoint_available": checkpoint_available,
         "research_profiles": {
             "evidence_v1": {"supported": evidence_profile_enabled(),

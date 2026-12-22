@@ -177,6 +177,8 @@ export interface ConfigResponseDTO {
   /** Providers listed here accept a per-stage effort; others reject one. */
   stage_model_efforts?: Record<string, string[]>;
   stage_thinking_models?: Record<string, string[]>;
+  /** Chinese labels for saved `table.field` financial codes (server registry); display only. */
+  financial_field_labels?: Record<string, string>;
   checkpoint_available: boolean;
   wind: WindStatusDTO;
   defaults: ConfigDefaultsDTO;

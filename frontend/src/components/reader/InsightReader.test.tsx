@@ -6,6 +6,7 @@ import { NativeResearchPage } from "./NativeResearchPage";
 import { formatAmount, readableFact } from "./readerNumbers";
 
 vi.mock("../../hooks/useReportExplanation", () => ({ useReportExplanation: () => ({response: null, error: false}) }));
+vi.mock("../../hooks/useFieldLabels", () => ({ useFieldLabels: () => ({ "income.revenue": "营业收入" }) }));
 
 vi.mock("../../hooks/useReaderProcess", () => ({
   useReaderProcess: () => ({ response: null, error: false, retry: vi.fn() }),
@@ -133,12 +134,18 @@ describe("Insight Reader", () => {
     expect(formatAmount("n/a", "CNY")).toBe("n/a CNY");
     expect(readableFact("合并财务明细：报告期 2025-09-30，购建长期资产支付的现金（cashflow.c_pay_acq_const_fiolta）= 740401751.420000 CNY。"))
       .toBe("合并财务明细：报告期 2025-09-30，购建长期资产支付的现金= 7.40 亿元。");
+    expect(readableFact("合并财务字段：报告期 2025-09-30，income.revenue = 745000000.000000 CNY。", {"income.revenue": "营业收入"}))
+      .toBe("合并财务字段：报告期 2025-09-30，营业收入 = 7.45 亿元。");
+    expect(readableFact("合并财务字段：报告期 2025-09-30，income.unknown_field = 1 CNY。", {"income.revenue": "营业收入"}))
+      .toBe("合并财务字段：报告期 2025-09-30，income.unknown_field = 1.00 元。");
     expect(readableFact("公司披露 2026-06-30（H1）净利润：本期 592085312.28，上年同期间 604489692.49 CNY；PDF 第 182 页，原表单位 元。"))
       .toBe("公司披露 2026-06-30（H1）净利润：本期 5.92 亿元，上年同期间 6.04 亿元；PDF 第 182 页，原表单位 元。");
 
     const record = structuredClone(report);
     const raw = "合并财务明细：报告期 2025-09-30，存货（balancesheet.inventories）= 1139055150.760000 CNY。";
     record.catalogs.operating_quality.evidence.push({ref: "E1", fact_id: "fact-a", text: raw, source_ids: ["source-a"]});
+    record.catalogs.operating_quality.evidence.push({ref: "E2", fact_id: "fact-a", source_ids: ["source-a"],
+      text: "合并财务字段：报告期 2025-09-30，income.revenue = 745000000.000000 CNY。"});
     record.catalogs.operating_quality.numbers.push({ref: "N1", anchor: {anchor_id: "num-a", definition_key: "financial.balancesheet.inventories",
       label: "存货", subject: "002130.SZ", basis: "actual_reported", value: "1139055150.760000", unit: "CNY", required_fact_ids: ["fact-a"],
       input_evidence_ids: ["source-a"], snapshot_id: "snapshot-a", metadata: {report_period: "2025-09-30", source_basis: "合并报表", check_id: "c-1"},
@@ -148,6 +155,7 @@ describe("Insight Reader", () => {
     fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
     const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
     expect(within(dialog).getByText("E1：合并财务明细：报告期 2025-09-30，存货= 11.39 亿元。")).toHaveAttribute("title", raw);
+    expect(within(dialog).getByText("E2：合并财务字段：报告期 2025-09-30，营业收入 = 7.45 亿元。")).toBeInTheDocument();
     expect(within(dialog).getByText("11.39 亿元")).toBeInTheDocument();
     expect(within(dialog).getByText("002130.SZ · 报告期 2025-09-30 · 口径 合并报表")).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent('{"report_period"');

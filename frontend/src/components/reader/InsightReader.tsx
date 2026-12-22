@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { InsightReportDTO, SourceEvidenceV1DTO, ReportExplanationDTO, SavedInsightDTO } from "../../api/contracts";
+import { useFieldLabels } from "../../hooks/useFieldLabels";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
 import { GAP_GROUPS, readerGaps } from "./readerGaps";
 import { BASIS, formatAmount, readableFact, readableMetadata } from "./readerNumbers";
@@ -54,6 +55,7 @@ export function InsightReader({record, role, explanation, presentation = "report
   const sources = new Map(Object.values(record.catalogs).flatMap(catalog => catalog.sources).map(source => [source.evidence_id, source]));
   const numbers = new Map(Object.values(record.catalogs).flatMap(catalog => catalog.numbers).map(number => [number.anchor.anchor_id, number.anchor]));
   const facts = new Map(Object.values(record.catalogs).flatMap(catalog => catalog.evidence).map(evidence => [evidence.fact_id, evidence]));
+  const fieldLabels = useFieldLabels();
   const [drawer, setDrawer] = useState<{item: SavedInsightDTO; label: string; focus: string | null} | null>(null);
   const drawerTrigger = useRef<HTMLElement | null>(null);
   const openEvidence = (item: SavedInsightDTO, label: string, focus: string | null, trigger: HTMLElement) => {
@@ -66,7 +68,7 @@ export function InsightReader({record, role, explanation, presentation = "report
   };
   const evidenceBody = (item: SavedInsightDTO, focus: string | null) => <>
     {record.catalogs[item.catalog_id]?.evidence.filter(evidence => item.fact_ids.includes(evidence.fact_id)).map(evidence =>
-      <p key={evidence.ref} data-ref={evidence.ref} className={evidence.ref === focus ? "ir-fact is-focus" : "ir-fact"} title={evidence.text}>{evidence.ref}：{readableFact(evidence.text)}</p>)}
+      <p key={evidence.ref} data-ref={evidence.ref} className={evidence.ref === focus ? "ir-fact is-focus" : "ir-fact"} title={evidence.text}>{evidence.ref}：{readableFact(evidence.text, fieldLabels)}</p>)}
     {item.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : <p key={id}>来源暂不可读。</p>; })}
     {item.numeric_ids.map(id => { const number = numbers.get(id); return number ? <section key={id} className="ir-number"><h5>{number.label}</h5>
       <p className="ir-number-value">{formatAmount(number.value, number.unit)}<span>{BASIS[number.basis]}</span></p>
@@ -79,7 +81,7 @@ export function InsightReader({record, role, explanation, presentation = "report
   const factCitation = (item: SavedInsightDTO, label = "查看保存依据") => (ref: string) => {
     const evidence = record.catalogs[item.catalog_id]?.evidence.find(candidate => candidate.ref === ref);
     if (!evidence || !item.fact_ids.includes(evidence.fact_id)) return null;
-    return <button type="button" className="ir-cite" title={readableFact(evidence.text)} onClick={event => openEvidence(item, label, ref, event.currentTarget)}>[{ref}]</button>;
+    return <button type="button" className="ir-cite" title={readableFact(evidence.text, fieldLabels)} onClick={event => openEvidence(item, label, ref, event.currentTarget)}>[{ref}]</button>;
   };
   // Plain-text fields (claims, review concerns) cannot go through Markdown inside headings.
   const linkFacts = (text: string, item: SavedInsightDTO, label?: string) => text.split(/(\[E\d+\])/).map((part, index) => {
@@ -156,7 +158,7 @@ export function InsightReader({record, role, explanation, presentation = "report
       })}
     </section> : null}
     {presentation === "report" && record.company_basics && (!role || role === "evidence") ? <details className="ir-company"><summary><span>公司基础资料</span><strong>{record.company_basics.company_name}</strong></summary>
-      {[...record.company_basics.introduction, ...record.company_basics.fundamentals, ...record.company_basics.quantitative].map(field => <details key={field.claim_id}><summary>{field.label}</summary><p title={facts.get(field.claim_id)?.text}>{readableFact(facts.get(field.claim_id)?.text ?? "")}</p>{facts.get(field.claim_id)?.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : null; })}</details>)}
+      {[...record.company_basics.introduction, ...record.company_basics.fundamentals, ...record.company_basics.quantitative].map(field => <details key={field.claim_id}><summary>{field.label}</summary><p title={facts.get(field.claim_id)?.text}>{readableFact(facts.get(field.claim_id)?.text ?? "", fieldLabels)}</p>{facts.get(field.claim_id)?.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : null; })}</details>)}
     </details> : null}
     <section className="ir-specialties" id={presentation === "report" ? "ir-specialists" : undefined}>
       {presentation === "report" ? <header className="ir-section-heading"><h2>专项 Insight</h2><p>有效观点优先；已撤回或修订版本单独收拢，不与报告依据混杂。</p></header> : null}

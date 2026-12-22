@@ -21,10 +21,11 @@ export function formatAmount(value: string, unit: string): string {
 const TEXT_AMOUNT = /= (-?\d+(?:\.\d+)?) (CNY\/share|CNY_YI|CNY|signed_return_fraction|return_fraction|ratio|multiple)(?=[。；，,\s]|$)/g;
 const FIELD_CODE = /（[a-z_]+\.[a-z0-9_]+）/g;
 const PERIOD_PAIR = /本期 (-?\d+(?:\.\d+)?)，上年同期间 (-?\d+(?:\.\d+)?) CNY/g;
+const BARE_FIELD = /\b(?:income|balancesheet|cashflow)\.[a-z0-9_]+\b/g;
 
-/** Hide `（table.field）` source codes and format saved CNY amounts in a fact statement. */
-export function readableFact(text: string): string {
-  return text.replace(FIELD_CODE, "")
+/** Hide `（table.field）` source codes, label bare codes, and format saved CNY amounts in a fact statement. */
+export function readableFact(text: string, labels: Record<string, string> = {}): string {
+  return text.replace(FIELD_CODE, "").replace(BARE_FIELD, code => labels[code] ?? code)
     .replace(PERIOD_PAIR, (_, current: string, prior: string) => `本期 ${formatAmount(current, "CNY")}，上年同期间 ${formatAmount(prior, "CNY")}`)
     .replace(TEXT_AMOUNT, (_, value: string, unit: string) => `= ${formatAmount(value, unit)}`);
 }
