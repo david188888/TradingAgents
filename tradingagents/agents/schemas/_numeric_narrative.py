@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-NUMERIC_CATALOG_LIMIT = 512
+NUMERIC_CATALOG_LIMIT = 1024
 NUMERIC_METADATA_KEYS = frozenset({
     "report_period", "prior_period", "period", "frequency", "observation_role",
     "as_of", "quote_timestamp", "quote_basis", "adjustment_anchor", "price_basis",

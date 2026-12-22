@@ -79,7 +79,10 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
     from tradingagents.graph.insight_research import MAX_DECISION_CONFLICT_QUESTIONS
     from tradingagents.llm_clients.structured_output import STRUCTURED_OUTPUT_POLICY
     from tradingagents.research.jev_gate import freeze_gate
-    from tradingagents.research.native_versions import FINANCIAL_DETAIL_POLICY
+    from tradingagents.research.native_versions import (
+        FINANCIAL_DETAIL_POLICY,
+        OPERATING_SEGMENT_POLICY,
+    )
 
     subscription = "chatgpt" in stage_model_providers(request.effective_config)
     if subscription:
@@ -122,6 +125,7 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "structured_financial_policy": STRUCTURED_FINANCIAL_POLICY,
         "financial_detail_policy": FINANCIAL_DETAIL_POLICY,
         "web_excerpt_policy": WEB_EXCERPT_POLICY,
+        "operating_segment_policy": OPERATING_SEGMENT_POLICY,
         "company_research_policy": COMPANY_RESEARCH_POLICY,
         "report_delivery_policy": REPORT_DELIVERY_POLICY,
         "insight_policy": INSIGHT_POLICY,
@@ -196,6 +200,9 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
     # Runs saved before excerpt cleaning keep admitting raw web excerpts.
     if 'web_excerpt_policy' not in state['identity']:
         identity.pop('web_excerpt_policy', None)
+    # Runs saved before segment rows resume with their original source topology.
+    if 'operating_segment_policy' not in state['identity']:
+        identity.pop('operating_segment_policy', None)
     if state["identity"] != identity:
         raise ResearchCheckpointConflict("research checkpoint incompatible")
     if "native_seed" in state:
@@ -431,6 +438,7 @@ class NativeRunner:
             source_fields["report_delivery_policy"] = journal.state["identity"].get("report_delivery_policy")
             source_fields["financial_detail_policy"] = journal.state["identity"].get("financial_detail_policy")
             source_fields["web_excerpt_policy"] = journal.state["identity"].get("web_excerpt_policy")
+            source_fields["operating_segment_policy"] = journal.state["identity"].get("operating_segment_policy")
             source_request = SimpleNamespace(**source_fields)
             with BudgetedSession(
                 journal.ledger, active, lambda: deadline - time.monotonic()

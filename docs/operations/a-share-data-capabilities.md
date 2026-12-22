@@ -77,6 +77,18 @@ future, ambiguous-column or unsupported layouts remain unavailable; no OCR/model
 Selected excerpts are partial body coverage. A passed structured profit/CFO comparison is distinct
 from a complete reported cash bridge. Empty disclosed cells stay missing rather than zero.
 
+Runs frozen with `operating-segment-rows-v1` also admit the selected annual/half-year report's
+revenue-composition and revenue/cost/gross-margin tables (by industry, business, product or region)
+as `cninfo.operating_detail` rows for operating quality. Rows need a recognized RMB unit and the
+table's own column count; a margin that disagrees with revenue and cost, or conflicting duplicate
+segments, makes that table unavailable. Classifications are never summed together: unrecognized
+headers such as sales mode end the previous classification. Gross profit is revenue minus cost of
+one row; its share is computed only when that classification's rows cover reported operating
+revenue within cell rounding, otherwise the gap `operating_gross_profit_contribution_unavailable:*`
+is kept. It is a gross-profit share, not a net-profit contribution. The numeric catalog anchors only
+revenue, gross margin, gross profit and the two shares; prior-period, cost and reported change cells
+stay in the saved row. Runs saved before this policy resume without segment rows.
+
 For CNINFO title collection, the native collector checks each publication date against the
 collection window and captures the title, date and link as source evidence. The
 [V9 record builder](../../tradingagents/research/native_record.py) derives announcement facts

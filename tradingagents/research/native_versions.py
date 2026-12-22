@@ -10,6 +10,9 @@ FINANCIAL_DETAIL_POLICY = "financial-detail-fields-v1"
 
 # New runs strip page residue from saved web excerpts; runs saved without it keep raw excerpts.
 WEB_EXCERPT_POLICY = "web-residue-cleaning-v1"
+# Admits annual/half-year segment revenue, cost and gross-margin rows
+# (cninfo.operating_detail) from the selected periodic report.
+OPERATING_SEGMENT_POLICY = "operating-segment-rows-v1"
 
 INSIGHT_WORKFLOW_VERSION = 'evidence-production-v9'
 
