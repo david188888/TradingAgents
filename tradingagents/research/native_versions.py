@@ -32,6 +32,9 @@ INSIGHT_CONTEXT_POLICY = 'insight-handoff-v3'
 EXPERIMENTAL_INSIGHT_CONTEXT_POLICY = 'insight-handoff-v4'
 # Specialist repair of reference/number defects sees only the cited and related evidence.
 SCOPED_REPAIR_POLICY = 'scoped-repair-v1'
+# A regenerated specialist set replaces the effective one only when it keeps at least as many accepted
+# Insights, and a reply with a citation/number defect gets one repair. Runs without it supersede at once.
+REVISION_POLICY = 'retain-accepted-repair-v1'
 INSIGHT_EXPERIMENT_FORMATS = ('compact', 'columnar')
 ECONOMICAL_INSIGHT_CONTEXT_POLICIES = frozenset({INSIGHT_CONTEXT_POLICY, EXPERIMENTAL_INSIGHT_CONTEXT_POLICY})
 SLIM_INSIGHT_CONTEXT_POLICIES = ECONOMICAL_INSIGHT_CONTEXT_POLICIES | {SLIM_INSIGHT_CONTEXT_POLICY}

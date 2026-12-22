@@ -27,7 +27,12 @@ from tradingagents.experiments.course_profile import COURSE_STUDY_VERSION
 from tradingagents.llm_clients.decisions_client import TARGETED_REVIEW_POLICY
 from tradingagents.research.evidence_retrieval import related_fact_refs, retrieve_evidence
 from tradingagents.research.insight_report import parse_insight_report, validate_saved_synthesis
-from tradingagents.research.insight_supplement import compile_delta, rebase_catalog, supported_prior
+from tradingagents.research.insight_supplement import (
+    compile_delta,
+    rebase_catalog,
+    supplement_adopted,
+    supported_prior,
+)
 from tradingagents.research.insights import (
     compile_insights as _compile_insights,
     normalize_insight_references,
@@ -38,6 +43,7 @@ from tradingagents.research.native_versions import (
     COURSE_AUTHOR_REPLY_REPAIR,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
     LEGACY_INSIGHT_CONTEXT_POLICY,
+    REVISION_POLICY,
     SCOPED_REPAIR_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICIES,
 )
@@ -155,6 +161,7 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
     slim = policy in SLIM_INSIGHT_CONTEXT_POLICIES
     compact = slim or policy == LEGACY_INSIGHT_CONTEXT_POLICY
     scoped_repair = journal.state['identity'].get('insight_repair_policy') == SCOPED_REPAIR_POLICY
+    retain = journal.state['identity'].get('insight_revision_policy') == REVISION_POLICY
     gaps, stages, insights = list(source_gaps), {}, []
     catalog_history = {canonical_sha256(c.model_dump(mode='json')): c for c in catalogs.values()}
     if foundation_catalog is not None:
@@ -407,7 +414,7 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
         journal.put('insight.catalog_history', {key: c.model_dump(mode='json') for key, c in catalog_history.items()})
         for role in affected:
             key = f'insight.batch.{role}.supplement_{round_id}'
-            supplement_ok = True
+            supplement_ok, adopted = True, True
             if experiment:
                 current = catalogs[role]
                 previous = {i.insight_id: i for i in insights if i.role == role and i.status == 'accepted'}
@@ -462,8 +469,6 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                 insights = [i.model_copy(update={'status': 'excluded'}) if i.insight_id in excluded else i for i in insights]
             else:
                 previous = [i for i in insights if i.role == role and i.status != 'excluded']
-                superseded_ids.extend(i.insight_id for i in previous)
-                insights = [i.model_copy(update={'status': 'excluded'}) if i in previous else i for i in insights]
                 if key in journal.state:
                     batch = InsightBatch.model_validate(journal.state[key])
                 else:
@@ -473,13 +478,24 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                            if capability is not None and round_id < last_round else {}),
                         'previous_findings': [project_insight_text(i, catalog_history[i.catalog_id], catalogs[role])
                             for i in previous],
-                        'instruction': '资料已更新。重新核查本专项观点；旧观点不会自动用于综合。'}
+                        'instruction': '资料已更新。重新核查并完整输出本专项观点；通过核验的新观点不少于旧观点时才替换旧观点。'
+                            if retain else '资料已更新。重新核查本专项观点；旧观点不会自动用于综合。'}
                     raw = ask(role, context, f'supplement_{round_id}')
                     try:
                         batch = compile_insights(raw, catalog=catalogs[role], role=role, revision=round_id + 1, normalize_refs=True)
                     except ValueError:
                         batch = InsightBatch()
                     journal.put(key, batch.model_dump(mode='json'))
+                # Without the policy the old set is superseded unconditionally. With it, pending or
+                # rejected new items never shrink the role's accepted set: a smaller new set is kept
+                # for audit as excluded and the previous Insights stay effective.
+                adopted = not retain or supplement_adopted(previous, batch)
+                replaced = previous if adopted else batch.items
+                superseded_ids.extend(i.insight_id for i in replaced)
+                insights = [i.model_copy(update={'status': 'excluded'}) if i in previous and adopted else i for i in insights]
+                if not adopted:
+                    batch = batch.model_copy(update={'items': tuple(
+                        i.model_copy(update={'status': 'excluded'}) for i in batch.items)})
             if supplement_ok and supplement is not None:
                 for question in journal.state.get(f'insight.search_requests.{role}.supplement_{round_id}', ()):
                     if (role, question) not in seen_questions:
@@ -489,10 +505,11 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
             if supplement_ok and capability is not None:
                 queue_capabilities(role, f'.supplement_{round_id}')
             insights.extend(batch.items)
-            usable = insights if experiment else batch.items
+            usable = insights if experiment or retain else batch.items
             finish(role, 'completed' if any(i.status == 'accepted' and i.role == role for i in usable) else 'failed',
                    batch_causes(batch) + ([] if supplement_ok else ['supplement_shape_invalid']))
-            if not supplement_ok or not experiment and (not batch.items or batch.rejected or any(i.status != 'accepted' for i in batch.items)):
+            if not supplement_ok or not adopted or not experiment and (
+                    not batch.items or batch.rejected or any(i.status != 'accepted' for i in batch.items)):
                 gaps.append(role + '_supplement_unresolved')
     if pending:
         gaps.append('search_requests_remaining')
@@ -539,6 +556,7 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
     challenge_enabled = identity.get('challenge_enabled', True)
     reply_repair = (identity.get('course_archived_evidence_only') is True
                     and review_config.get('course_author_reply_repair') == COURSE_AUTHOR_REPLY_REPAIR)
+    defect_reply_repair = identity.get('insight_revision_policy') == REVISION_POLICY
 
     def compile_insights(payload, **kwargs):
         kwargs.setdefault('analysis_date', analysis_date if experiment else None)
@@ -1013,20 +1031,23 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                     diagnostics.append({'index': None, 'target': target,
                         'code': 'response_unavailable' if raw is None else 'target_missing'})
             # Repair validation failures, not missing transport responses or explicit uncertainty.
-            if reply_repair and missing and isinstance(raw, dict):
-                unresolved = set(missing)
+            # Course runs retry every missing reply; product runs only citation/number defects.
+            defective = {d['target'] for d in diagnostics if d['code'] in SCOPED_REPAIR_ISSUES}
+            retry = missing if reply_repair else [t for t in missing if t in defective] if defect_reply_repair else []
+            if retry and isinstance(raw, dict):
+                unresolved = set(retry)
                 unresolved_ids = {assigned[target].insight_id for target in unresolved}
-                repaired = ask(stage, {**scoped_review_context(unresolved), 'assigned': missing,
+                repaired = ask(stage, {**scoped_review_context(unresolved), 'assigned': retry,
                     'reviews': [review for review in role_reviews if review.get('target_ref') in unresolved
                                 or review.get('target_id') in unresolved_ids],
                     'issues': [{'target': d['target'], 'code': d['code']} for d in diagnostics
                                if d['target'] in unresolved]}, 'repair')
-                parsed, replacements, issues, accepted = parse_replies(repaired, {target: assigned[target] for target in missing})
+                parsed, replacements, issues, accepted = parse_replies(repaired, {target: assigned[target] for target in retry})
                 role_responses.extend(parsed)
                 replacement_items.extend(replacements)
                 diagnostics.extend({**issue, 'phase': 'repair'} for issue in issues)
                 diagnostics.extend({'index': None, 'target': target, 'code': 'repair_unresolved', 'phase': 'repair'}
-                                   for target in missing if target not in accepted)
+                                   for target in retry if target not in accepted)
             journal.put('insight.diagnostics.' + stage, diagnostics)
             journal.put(key, {'responses': [r.model_dump(mode='json') for r in role_responses],
                 'replacement_items': InsightBatch(items=tuple(replacement_items)).model_dump(mode='json')})
@@ -1044,9 +1065,11 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
         missing = len(role_responses) < len(assigned) or any(r.action == 'uncertain' for r in role_responses)
         if missing:
             gaps.append(stage + '_unresolved')
+        # A defect fixed by the repair no longer explains why the stage failed.
+        answered = {ref for ref, item in assigned.items() if any(r.target_id == item.insight_id for r in role_responses)}
         finish(stage, 'failed' if missing else 'completed',
                ['unanswered'] * (len(assigned) - len(role_responses))
-               + [d['code'] for d in journal.state.get('insight.diagnostics.' + stage, ())]
+               + [d['code'] for d in journal.state.get('insight.diagnostics.' + stage, ()) if d['target'] not in answered]
                + ['response_uncertain' for r in role_responses if r.action == 'uncertain'])
 
     synthesis = None

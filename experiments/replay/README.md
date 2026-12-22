@@ -38,7 +38,8 @@ selects `insight-handoff-v4`). The replay-only key `insight_repair_policy` shape
 its config: omitted keeps today's default `scoped-repair-v1`; `null` selects the legacy repair prompt
 that checkpoints without the key resume with. The replay-only key `specialist_evidence_policy` works the
 same way: omitted keeps `valuation-to-market-v1`; `null` keeps valuation evidence and cards with the
-operating specialist, as checkpoints without the key resume. The children inherit the parent's model
+operating specialist, as checkpoints without the key resume. The replay-only key `insight_revision_policy` follows the same pattern: omitted keeps
+`retain-accepted-repair-v1`; `null` supersedes a reopened specialty at once and leaves replies unrepaired. The children inherit the parent's model
 configuration, including Jev; set `jev_verification_enabled: false` to leave Jev out. The dry run lists
 `identity_drift`: identity fields where today's code freezes something different from the parent.
 

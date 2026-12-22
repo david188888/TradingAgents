@@ -3,6 +3,8 @@
 from tradingagents.agents.schemas._insight import InsightBatch, InsightCatalog, InsightReport
 from tradingagents.llm_clients.chatgpt_errors import ModelFailureDiagnostic
 from tradingagents.research.insight_report import validate_insight_report
+from tradingagents.research.insight_supplement import supplement_adopted
+from tradingagents.research.native_versions import REVISION_POLICY
 from tradingagents.web.reader_process_models import ReaderAgentDTO, ReaderProcessDTO, ReaderRole
 
 
@@ -14,14 +16,20 @@ def stage_report(ctx):
     if not catalogs:
         return None
     items, superseded = [], []
+    retain = cp.get('identity', {}).get('insight_revision_policy') == REVISION_POLICY
     for role in ('operating_quality', 'event_context', 'market_context'):
         for suffix in ('', '.supplement_1', '.supplement_2', '.supplement_3'):
             saved = cp.get('insight.batch.' + role + suffix)
             if saved is None:
                 continue
             batch = InsightBatch.model_validate(saved)
+            previous = [i for i in items if i.role == role and i.status != 'excluded']
+            if suffix and retain and not supplement_adopted(previous, batch):
+                superseded.extend(i.insight_id for i in batch.items)
+                items.extend(i.model_copy(update={'status': 'excluded'}) for i in batch.items)
+                continue
             if suffix:
-                superseded.extend(i.insight_id for i in items if i.role == role and i.status != 'excluded')
+                superseded.extend(i.insight_id for i in previous)
                 items = [i.model_copy(update={'status': 'excluded'}) if i.role == role else i for i in items]
             items.extend(batch.items)
     replies = []

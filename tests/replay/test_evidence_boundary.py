@@ -18,6 +18,7 @@ from tradingagents.execution.search_coordinator import SearchCoordinator
 from tradingagents.observability.observer import DurableRunObserver
 from tradingagents.research.native_versions import (
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
+    REVISION_POLICY,
     SCOPED_REPAIR_POLICY,
 )
 from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict, load_checkpoint
@@ -117,10 +118,12 @@ def test_dry_run_plans_specialists_and_supplements_without_calls(tmp_path, paren
 
 def test_overlays_land_in_child_identity(parent):
     store, run_id = parent
-    rows = _plan(store, run_id, {'baseline': {'insight_repair_policy': None},
+    rows = _plan(store, run_id, {'baseline': {'insight_repair_policy': None, 'insight_revision_policy': None},
                                  'v4_compact': {'insight_experiment': 'compact', 'insight_repair_policy': None},
                                  'scoped_repair': {}})
     assert 'insight_repair_policy' not in rows['baseline']['identity']
+    assert 'insight_revision_policy' not in rows['baseline']['identity']
+    assert rows['scoped_repair']['identity']['insight_revision_policy'] == REVISION_POLICY
     assert 'insight_experiment' not in rows['baseline']['identity']['config']
     v4 = rows['v4_compact']['identity']
     assert v4['insight_context_policy'] == EXPERIMENTAL_INSIGHT_CONTEXT_POLICY
@@ -132,6 +135,8 @@ def test_overlays_land_in_child_identity(parent):
         _plan(store, run_id, {'more_search': {'evidence_search_enabled': False}})
     with pytest.raises(ValueError, match='insight_repair_policy'):
         _plan(store, run_id, {'bad': {'insight_repair_policy': 'scoped-repair-v0'}})
+    with pytest.raises(ValueError, match='insight_revision_policy'):
+        _plan(store, run_id, {'bad': {'insight_revision_policy': 'retain-accepted-v0'}})
 
 
 def test_execute_reruns_specialists_from_saved_evidence_and_supplements(tmp_path, parent):
