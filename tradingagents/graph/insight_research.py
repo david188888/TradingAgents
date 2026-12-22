@@ -1,6 +1,7 @@
 """A saved Insight pipeline with one research review/response and bounded repair."""
 
 import contextlib
+from collections import Counter
 
 from pydantic import ValidationError
 
@@ -48,6 +49,29 @@ MAX_DECISION_CONFLICT_QUESTIONS = 126  # Leave two of 128 slots for support and 
 # Citation and number-binding defects; any other issue keeps the role's full repair context.
 SCOPED_REPAIR_ISSUES = frozenset({'reference_unknown', 'reference_range_invalid', 'numeric_scope',
                                   'numeric_literal_unbound', 'evidence_missing'})
+
+
+def record_stage(journal, stages, stage, status, causes=()):
+    """Save a stage status; a failed stage also keeps a concise typed cause for the Audit Center."""
+    stages[stage] = status
+    journal.put('insight.stages', dict(stages))
+    key = 'insight.failure_reason.' + stage
+    if status == 'failed':
+        prefix = f'insight.failure.{stage}.'
+        transport = [f'{name[len(prefix):]}:{value}' for name, value in journal.state.items()
+                     if name.startswith(prefix)]
+        reason = ' '.join([*(f'{code}:{count}' for code, count in Counter(causes).items()), *transport])
+        journal.put(key, reason or 'cause_not_classified')
+    elif journal.state.get(key):
+        journal.put(key, None)
+
+
+def batch_causes(batch):
+    """Issue codes of the items that kept a batch from producing an accepted Insight."""
+    pending = [item for item in batch.items if item.status != 'accepted']
+    causes = ['pending_items'] * len(pending) + [issue for item in pending for issue in item.issues]
+    causes += ['rejected_items'] * len(batch.rejected) + [item.code for item in batch.rejected]
+    return causes or ['no_items']
 
 
 def catalog_prompt(catalog, query='', *, compact=False, include_passages=True, omit_empty=False, coalesce=False, source_aliases=None):
@@ -182,9 +206,8 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
             journal.put(f'insight.failure.{stage}.{phase}', str(exc))
             return None
 
-    def finish(stage, status):
-        stages[stage] = status
-        journal.put('insight.stages', dict(stages))
+    def finish(stage, status, causes=()):
+        record_stage(journal, stages, stage, status, causes)
         on_stage(stage, status)
 
     for role, catalog in catalogs.items():
@@ -301,7 +324,8 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                     batch = compile_insights(raw, catalog=catalog, role=role, normalize_refs=True)
             journal.put(key, batch.model_dump(mode='json'))
         insights.extend(batch.items)
-        finish(role, 'skipped' if not catalog.evidence else 'completed' if any(i.status == 'accepted' for i in batch.items) else 'failed')
+        finish(role, 'skipped' if not catalog.evidence else 'completed' if any(i.status == 'accepted' for i in batch.items) else 'failed',
+               batch_causes(batch))
         if not batch.items or batch.rejected or any(i.status != 'accepted' for i in batch.items):
             gaps.append(role + '_partial')
 
@@ -466,7 +490,8 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                 queue_capabilities(role, f'.supplement_{round_id}')
             insights.extend(batch.items)
             usable = insights if experiment else batch.items
-            finish(role, 'completed' if any(i.status == 'accepted' and i.role == role for i in usable) else 'failed')
+            finish(role, 'completed' if any(i.status == 'accepted' and i.role == role for i in usable) else 'failed',
+                   batch_causes(batch) + ([] if supplement_ok else ['supplement_shape_invalid']))
             if not supplement_ok or not experiment and (not batch.items or batch.rejected or any(i.status != 'accepted' for i in batch.items)):
                 gaps.append(role + '_supplement_unresolved')
     if pending:
@@ -530,9 +555,8 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
             journal.put(f'insight.failure.{stage}.{phase}', str(exc))
             return None
 
-    def finish(stage, status):
-        stages[stage] = status
-        journal.put('insight.stages', dict(stages))
+    def finish(stage, status, causes=()):
+        record_stage(journal, stages, stage, status, causes)
         on_stage(stage, status)
 
     targets = {f'I{i}': item for i, item in enumerate((s for s in insights if s.status == 'accepted'), 1)}
@@ -905,7 +929,9 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
     if not challenge_enabled or (targeted_review and not challenge_targets):
         finish('challenge', 'skipped')
     else:
-        finish('challenge', 'completed' if reviews and all(r.status not in {'unreviewed', 'failed'} for r in reviews) else 'failed' if targets else 'skipped')
+        finish('challenge', 'completed' if reviews and all(r.status not in {'unreviewed', 'failed'} for r in reviews) else 'failed' if targets else 'skipped',
+               ['review_' + r.status for r in reviews if r.status in {'unreviewed', 'failed'}]
+               + [d['code'] for d in journal.state.get('insight.diagnostics.challenge', ())] or ['no_reviews'])
 
     responses = []
     for role in catalogs:
@@ -1018,7 +1044,10 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
         missing = len(role_responses) < len(assigned) or any(r.action == 'uncertain' for r in role_responses)
         if missing:
             gaps.append(stage + '_unresolved')
-        finish(stage, 'failed' if missing else 'completed')
+        finish(stage, 'failed' if missing else 'completed',
+               ['unanswered'] * (len(assigned) - len(role_responses))
+               + [d['code'] for d in journal.state.get('insight.diagnostics.' + stage, ())]
+               + ['response_uncertain' for r in role_responses if r.action == 'uncertain'])
 
     synthesis = None
     final_catalog = InsightCatalog(snapshot_id=merged.snapshot_id, sources=merged.sources,
@@ -1080,7 +1109,7 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
         journal.put('insight.synthesis', synthesis.model_dump(mode='json') if synthesis else None)
     if synthesis is None:
         gaps.append('synthesis_unavailable')
-    finish('synthesis', 'completed' if synthesis else 'failed')
+    finish('synthesis', 'completed' if synthesis else 'failed', journal.state.get('insight.diagnostics.synthesis') or ())
     focus_batch = InsightBatch()
     focus_question = initial.focus_question
     if focus_question:
@@ -1094,7 +1123,7 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                 focus_batch = compile_insights(raw, catalog=merged, role='focus_response', normalize_refs=True)
             journal.put('insight.focus', focus_batch.model_dump(mode='json'))
         ok = any(i.status == 'accepted' for i in focus_batch.items)
-        finish('focus_response', 'completed' if ok else 'failed')
+        finish('focus_response', 'completed' if ok else 'failed', batch_causes(focus_batch))
         if not ok:
             gaps.append('focus_unavailable')
     ensure_active()

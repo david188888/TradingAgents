@@ -16,7 +16,7 @@ from tradingagents.research.native_policy import fact_views
 from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
 
 
-def collect_insight_supplement(record, questions, *, coordinator, ledger, round_id, clean_excerpts=False):
+def collect_insight_supplement(record, questions, *, coordinator, ledger, round_id, excerpt_policy=None):
     if round_id not in (1, 2, 3) or sum(map(len, questions.values())) > 3:
         raise ValueError('insight_search_round_scope')
     identity = canonical_sha256({'record': record, 'questions': questions})
@@ -53,7 +53,7 @@ def collect_insight_supplement(record, questions, *, coordinator, ledger, round_
             try:
                 batch = coordinator.collect(tuple(requests), input_snapshot_id=record.snapshots[-1].snapshot_id)
                 admitted = admit_saved_search(batch, ticker=record.ticker, cutoff=record.analysis_date, ledger=ledger,
-                                              requirements=(), clean_excerpts=clean_excerpts)
+                                              requirements=(), excerpt_policy=excerpt_policy)
                 current = append_admission(record, admitted, round_id=str(round_id))
                 current = current.model_copy(update={'search_batches': (*current.search_batches, batch)})
                 current = recompute_revision(current, journal=ledger.journal)

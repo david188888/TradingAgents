@@ -265,7 +265,7 @@ class SupplementReplay:
                                       for role, facts in fact_views(current, valuation=True).items()},
                          'affected_roles': list(affected_roles(record, current)), 'gaps': list(dict.fromkeys(gaps))}
 
-    def search(self, record, questions, *, coordinator, ledger, round_id, clean_excerpts=False):
+    def search(self, record, questions, *, coordinator, ledger, round_id, excerpt_policy=None):
         # Cached observations were admitted under the parent's own excerpt policy; nothing is re-admitted.
         observations, gaps = {}, []
         for role, values in questions.items():

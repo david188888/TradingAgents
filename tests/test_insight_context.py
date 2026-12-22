@@ -183,6 +183,9 @@ def test_saved_identity_without_web_excerpt_policy_still_resumes(tmp_path):
     saved = {key: value for key, value in identity.items() if key != 'web_excerpt_policy'}
     journal.put('identity', saved)
     assert validate_native_resume(observer.store, observer.run_id, request) == saved
+    v1 = {**identity, 'web_excerpt_policy': 'web-residue-cleaning-v1'}
+    journal.put('identity', v1)
+    assert validate_native_resume(observer.store, observer.run_id, request) == v1
     journal.put('identity', {**identity, 'web_excerpt_policy': 'web-residue-cleaning-v0'})
     with pytest.raises(ResearchCheckpointConflict):
         validate_native_resume(observer.store, observer.run_id, request)

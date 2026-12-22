@@ -13,7 +13,6 @@ from tradingagents.execution.budget import BudgetBucket, BudgetExhausted
 from tradingagents.execution.search_coordinator import bounded_query, initial_requests
 from tradingagents.observability.canonical import canonical_sha256
 from tradingagents.research.native_record import build_native_record
-from tradingagents.research.native_versions import WEB_EXCERPT_POLICY
 from tradingagents.research.search_admission import admit_search_batch
 from tradingagents.research.search_recovery import recover_fields, recovered_identity
 from tradingagents.research.verification_tools import _financial_operand, _Unavailable
@@ -74,7 +73,7 @@ class SearchEvidenceSources(MinimumEvidenceSources):
             return AdmissionBatchV1(batch_id='search-exhausted')
         self.search_batches.append(batch)
         admitted = admit_search_batch(batch, ticker=self.request.ticker, cutoff=self.request.analysis_date,
-            clean_excerpts=getattr(self.request, 'web_excerpt_policy', None) == WEB_EXCERPT_POLICY)
+            excerpt_policy=getattr(self.request, 'web_excerpt_policy', None))
         requirements = tuple(dict.fromkeys(f for r in requests for f in r.requirements))
         admitted = recover_fields(admitted, requirements=requirements)
         self.admitted = AdmissionBatchV1(batch_id=self.admitted.batch_id,

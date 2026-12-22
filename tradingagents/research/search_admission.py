@@ -14,23 +14,52 @@ from tradingagents.agents.schemas._evidence import (
     SourceEvidenceV1,
 )
 from tradingagents.agents.schemas._search import AdmissionBatchV1, AdmittedObservationV1
+from tradingagents.research.native_versions import WEB_EXCERPT_POLICY, WEB_EXCERPT_POLICY_V1
 
 SHANGHAI = ZoneInfo('Asia/Shanghai')
 # Markdown link target allowing one level of nested parentheses, e.g. javascript:void(0).
 _TARGET = r'\((?:[^()\s]|\([^()\s]*\))*\)'
-_IMAGE = re.compile(r'!\[[^\[\]\n]*\]' + _TARGET)
+# v2 also accepts a quoted link title: (url "title").
+_TITLED_TARGET = r'\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+"[^"\n]*")?\)'
 _SCRIPT_LINK = re.compile(r'\[([^\[\]\n]*)\]\(\s*javascript:(?:[^()\n]|\([^()\n]*\))*\)', re.I)
-_SHORT_LINK = r'\[[^\]\n]{0,8}\]' + _TARGET
-# A line made only of short links and crumb separators is page navigation.
-_NAV_LINE = re.compile(r'^[ \t]*(?:#{1,6}[ \t]*|[-*+][ \t]+)?' + _SHORT_LINK
-                       + r'(?:[ \t>›»|/·\-]*' + _SHORT_LINK + r')*[ \t|/·\-]*(?:[>›»][ \t]*[^\[\]()>›»\n]{0,6})?$', re.M)
 
 
-def clean_web_excerpt(text: str) -> str:
-    """Remove image Markdown, javascript: links (keeping their text) and navigation-only lines."""
-    text = _IMAGE.sub('', text)
-    text = _SCRIPT_LINK.sub(r'\1', text)
-    text = _NAV_LINE.sub('', text)
+def _nav_line(target):
+    # A line made only of short links and crumb separators is page navigation.
+    short = r'\[[^\]\n]{0,8}\]' + target
+    return re.compile(r'^[ \t]*(?:#{1,6}[ \t]*|[-*+][ \t]+)?' + short
+                      + r'(?:[ \t>›»|/·\-]*' + short + r')*[ \t|/·\-]*(?:[>›»][ \t]*[^\[\]()>›»\n]{0,6})?$', re.M)
+
+
+_IMAGE = re.compile(r'!\[[^\[\]\n]*\]' + _TARGET)
+_NAV_LINE = _nav_line(_TARGET)
+_TITLED_IMAGE = re.compile(r'!\[[^\[\]\n]*\]' + _TITLED_TARGET)
+_TITLED_NAV_LINE = _nav_line(_TITLED_TARGET)
+_LINK = re.compile(r'\[([^\[\]\n]*)\]' + _TITLED_TARGET)
+_TOOLBAR_WORD = re.compile(r'[^\s\[\]()|。，、；：！？,.;:!?]{1,6}')
+
+
+def _toolbar_line(line):
+    # Share/font toolbars: two or more short links mixed only with short bare words.
+    texts = _LINK.findall(line)
+    return (len(texts) >= 2 and all(len(text) <= 8 for text in texts)
+            and all(_TOOLBAR_WORD.fullmatch(word) for word in _LINK.sub(' ', line).split()))
+
+
+def clean_web_excerpt(text: str, policy: str = WEB_EXCERPT_POLICY) -> str:
+    """Remove image Markdown, javascript: links (keeping their text) and navigation-only lines.
+
+    v2 also reads quoted link titles, drops share-toolbar lines and reduces remaining
+    links to their text; the URL of the page itself stays on the source.
+    """
+    if policy == WEB_EXCERPT_POLICY_V1:
+        text = _SCRIPT_LINK.sub(r'\1', _IMAGE.sub('', text))
+        text = _NAV_LINE.sub('', text)
+    else:
+        text = _SCRIPT_LINK.sub(r'\1', _TITLED_IMAGE.sub('', text))
+        text = _TITLED_NAV_LINE.sub('', text)
+        text = '\n'.join('' if _toolbar_line(line) else line for line in text.split('\n'))
+        text = _LINK.sub(r'\1', text)
     return re.sub(r'\n[ \t]*(?:\n[ \t]*)+\n', '\n\n', text).strip()
 
 
@@ -49,13 +78,15 @@ def _material_hits(batch, ticker):
                 'content': text, 'truncated': page.truncated or len(text) > 4000})
 
 
-def admit_search_batch(batch, *, ticker: str, cutoff: date, clean_excerpts: bool = False) -> AdmissionBatchV1:
+def admit_search_batch(batch, *, ticker: str, cutoff: date, excerpt_policy: str | None = None) -> AdmissionBatchV1:
     cutoff = date.fromisoformat(cutoff) if isinstance(cutoff, str) else cutoff
     now = datetime.now(timezone.utc)
     observations, rejections = [], []
     for hit in _material_hits(batch, ticker):
         # PDF pages are parsed documents; only web page bodies carry page residue.
-        body = clean_web_excerpt(hit.content) if clean_excerpts and hit.document is None else hit.content
+        # The fact statement below quotes this same cleaned body.
+        cleaned = excerpt_policy in (WEB_EXCERPT_POLICY_V1, WEB_EXCERPT_POLICY) and hit.document is None
+        body = clean_web_excerpt(hit.content, excerpt_policy) if cleaned else hit.content
         if not body.strip():
             rejections.append('original_body_missing:' + hit.canonical_url)
             continue
