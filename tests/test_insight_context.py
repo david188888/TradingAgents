@@ -156,6 +156,21 @@ def test_saved_v9_identity_requires_current_context_policy(tmp_path):
         validate_native_resume(observer.store, observer.run_id, request)
 
 
+def test_saved_identity_without_repair_policy_resumes_with_the_full_repair(tmp_path):
+    from tradingagents.execution.models import AnalysisRequest
+    from tradingagents.execution.native_runner import native_identity, validate_native_resume
+    observer, journal, _ = setup(tmp_path)
+    request = AnalysisRequest('002130.SZ', '2026-10-28')
+    identity = native_identity(request)
+    assert identity['insight_repair_policy'] == 'scoped-repair-v1'
+    saved = {key: value for key, value in identity.items() if key != 'insight_repair_policy'}
+    journal.put('identity', saved)
+    assert validate_native_resume(observer.store, observer.run_id, request) == saved
+    course = AnalysisRequest('002130.SZ', '2026-10-28', effective_config={
+        'course_archived_evidence_only': True, 'evidence_search_enabled': False})
+    assert 'insight_repair_policy' not in native_identity(course)
+
+
 def test_v2_scopes_review_repair_and_reply_without_changing_saved_result(tmp_path):
     base = catalog()
     first = base.model_copy(update={'evidence': base.evidence[:1]})

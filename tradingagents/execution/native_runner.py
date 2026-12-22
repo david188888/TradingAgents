@@ -56,6 +56,7 @@ from tradingagents.research.native_versions import (
     INSIGHT_WORKFLOW_VERSION,
     LEGACY_INSIGHT_CONTEXT_POLICY,
     REPORT_DELIVERY_POLICY,
+    SCOPED_REPAIR_POLICY,
     SEARCH_RESEARCH_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICY,
     STRUCTURED_FINANCIAL_POLICY,
@@ -124,6 +125,8 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "insight_policy": INSIGHT_POLICY,
         "insight_budget_policy": {"structured_repair": 8, "basic_model_attempts": 20, "model_attempts": 29},
         "insight_context_policy": context,
+        # Closed course runs keep their frozen identity and repair prompts.
+        **({} if archived_only else {"insight_repair_policy": SCOPED_REPAIR_POLICY}),
         **({"challenge_enabled": False} if request.effective_config.get("challenge_enabled") is False else {}),
         "jev_verification_enabled": request.effective_config.get("jev_verification_enabled", False),
         **({"jev_gate": gate} if gate is not None else {}),
@@ -186,6 +189,8 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
     # Old runs keep their original decision contract; new runs resume the registry frozen at creation.
     if 'jev_gate' not in state['identity']:
         identity.pop('jev_gate', None)
+    if 'insight_repair_policy' not in state['identity']:
+        identity.pop('insight_repair_policy', None)
     if state["identity"] != identity:
         raise ResearchCheckpointConflict("research checkpoint incompatible")
     if "native_seed" in state:

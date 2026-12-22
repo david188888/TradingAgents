@@ -37,6 +37,7 @@ from tradingagents.research.native_versions import (
     COURSE_AUTHOR_REPLY_REPAIR,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
     LEGACY_INSIGHT_CONTEXT_POLICY,
+    SCOPED_REPAIR_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICIES,
 )
 from tradingagents.research.numeric_catalog import render_numeric_anchor
@@ -44,6 +45,9 @@ from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
 
 CAPABILITY_CALLS_PER_ROLE = 2
 MAX_DECISION_CONFLICT_QUESTIONS = 126  # Leave two of 128 slots for support and reasoning.
+# Citation and number-binding defects; any other issue keeps the role's full repair context.
+SCOPED_REPAIR_ISSUES = frozenset({'reference_unknown', 'reference_range_invalid', 'numeric_scope',
+                                  'numeric_literal_unbound', 'evidence_missing'})
 
 
 def catalog_prompt(catalog, query='', *, compact=False, include_passages=True, omit_empty=False, coalesce=False, source_aliases=None):
@@ -126,6 +130,7 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
     experiment = policy == EXPERIMENTAL_INSIGHT_CONTEXT_POLICY
     slim = policy in SLIM_INSIGHT_CONTEXT_POLICIES
     compact = slim or policy == LEGACY_INSIGHT_CONTEXT_POLICY
+    scoped_repair = journal.state['identity'].get('insight_repair_policy') == SCOPED_REPAIR_POLICY
     gaps, stages, insights = list(source_gaps), {}, []
     catalog_history = {canonical_sha256(c.model_dump(mode='json')): c for c in catalogs.values()}
     if foundation_catalog is not None:
@@ -243,6 +248,29 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                         scoped = _catalog_for_refs(catalog, {card.ref for card in catalog.evidence if card.fact_id in facts})
                         repair_context = {**catalog_prompt(scoped, compact=True, include_passages=False, omit_empty=True),
                                           'search_requests_allowed': False}
+                elif scoped_repair and all(set(task['issues']) <= SCOPED_REPAIR_ISSUES or (
+                        task['issues'] == ['insight_schema_invalid'] and task['fields'] == ['<undeclared>'])
+                        for task in repair_items):
+                    # Each draft sees its resolvable citations plus a few lexically related cards,
+                    # sliced from the role catalog so E/N/S aliases stay the same as the main call.
+                    drafts = [task['proposal'] for task in repair_items]
+                    checked = compile_insights({'insights': drafts}, catalog=catalog, role=role, normalize_refs=True)
+                    facts = {item.index: set(item.fact_ids) for item in checked.items}
+                    refs, scopes = set(), []
+                    for index, draft in enumerate(drafts):
+                        cited = {card.ref for card in catalog.evidence if card.fact_id in facts.get(index, ())
+                                 or card.ref in draft.get('evidence_refs', ())}
+                        related = related_fact_refs(catalog.evidence, draft.get('claim', '') + ' '
+                                                    + draft.get('reasoning', ''), excluded=cited)
+                        scopes.append(cited | set(related))
+                        refs |= scopes[-1]
+                    # A draft with nothing to anchor its repair would only see an empty catalog.
+                    if all(scopes):
+                        scoped = _catalog_for_refs(catalog, refs)
+                        repair_context = {**catalog_prompt(scoped, ' '.join(d.get('claim', '') for d in drafts),
+                            compact=True, omit_empty=True, coalesce=True,
+                            source_aliases={s.evidence_id: f'S{i}' for i, s in enumerate(catalog.sources, 1)}),
+                            'search_requests_allowed': False}
                 raw = ask(role, {**repair_context, 'repair_items': repair_items}, 'repair')
                 entries = raw.get('repairs') if isinstance(raw, dict) and set(raw) == {'repairs'} else None
                 replacements, seen, duplicates = {}, set(), set()

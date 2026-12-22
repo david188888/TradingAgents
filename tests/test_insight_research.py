@@ -1,5 +1,6 @@
 """Saved Insight pipeline exercises real compilation with deterministic callers."""
 
+import json
 from datetime import date
 
 import pytest
@@ -104,7 +105,8 @@ def test_only_failed_items_are_repaired_and_accepted_item_is_immutable(tmp_path)
             tasks = context['repair_items']
             assert [t['proposal']['claim'] for t in tasks] == ['毛利率变化', '现金流变化']
             assert [t['issues'] for t in tasks] == [['reference_unknown'], ['reference_unknown']]
-            assert [card['ref'] for card in context['evidence']] == [card.ref for card in catalog().evidence]
+            # Both drafts still cite [E1]; the scoped repair keeps that card and its passage.
+            assert [card['ref'] for card in context['evidence']] == ['E1']
             assert 'source_passages' in context
             return {'repairs': [{'target': 2, 'proposal': proposal(claim='现金流变化')},
                 {'target': 1, 'proposal': proposal(claim='毛利率变化')}]}
@@ -169,6 +171,102 @@ def test_ambiguous_alias_range_is_repaired_without_changing_other_findings(tmp_p
     assert [item.index for item in report.insights] == [1]
     assert report.insights[0].proposal.reasoning == '依据 [E2]、[E3]。'
     assert 'operating_quality_partial' in report.gaps
+
+
+def scoped_catalog():
+    base = catalog()
+    texts = {'E1': '客户集中度较高', 'E2': '毛利率下降明显'}
+    return base.model_copy(update={'evidence': tuple(card.model_copy(update={'text': texts.get(card.ref, '其他无关披露')})
+                                                     for card in base.evidence)})
+
+
+def repair_run(tmp_path, *, old_identity=False, main, repairs, base=None):
+    _, journal, _ = setup(tmp_path)
+    if old_identity:
+        del journal.state['identity']['insight_repair_policy']
+    contexts = {}
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'operating_quality':
+            contexts[phase] = context
+            return {'insights': main} if phase == 'main' else {'repairs': repairs}
+        return response(stage, context, phase=phase)
+
+    report = run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ',
+        analysis_date=date(2026, 10, 28), catalogs={'operating_quality': base or scoped_catalog()},
+        caller=respond, journal=journal, ensure_active=lambda: None)
+    return report, contexts
+
+
+def test_reference_defect_repair_sees_only_scoped_cards_and_validates_against_the_full_catalog(tmp_path):
+    main = [proposal(), proposal(claim='毛利率变化', evidence_refs=['E999'], reasoning='毛利率下降 [E1]。'),
+            proposal(claim='客户集中', evidence_refs=['E998'])]
+    # E7 is outside the repair view but is a valid card of the role catalog.
+    repairs = [{'target': 1, 'proposal': proposal(claim='毛利率变化', evidence_refs=['E7'], reasoning='依据 [E7]。')},
+               {'target': 2, 'proposal': proposal(claim='客户集中', evidence_refs=['E999'])}]
+    report, scoped = repair_run(tmp_path / 'new', main=main, repairs=repairs)
+    old_report, full = repair_run(tmp_path / 'old', old_identity=True, main=main, repairs=repairs)
+
+    assert [card['ref'] for card in scoped['repair']['evidence']] == ['E1', 'E2']
+    assert [n['ref'] for n in scoped['repair']['numbers']] == ['N1']
+    assert scoped['repair']['search_requests_allowed'] is False
+    assert [task['target'] for task in scoped['repair']['repair_items']] == [1, 2]
+    assert full['repair'] == {**full['main'], 'repair_items': scoped['repair']['repair_items']}
+    assert len(json.dumps(scoped['repair'], ensure_ascii=False)) < len(json.dumps(full['repair'], ensure_ascii=False))
+    for saved in (report, old_report):
+        assert [(i.index, i.status) for i in saved.insights] == [(0, 'accepted'), (1, 'accepted'), (2, 'pending')]
+        assert saved.insights[1].fact_ids == ('fact-7',)
+    assert report.insights[0] == old_report.insights[0]
+
+
+def test_unscopable_repair_keeps_the_full_role_context(tmp_path):
+    main = [proposal(claim='毛利率变化', evidence_refs=['E999'], reasoning='毛利率下降 [E1]。'),
+            {'claim': '毛利率下降', 'evidence_refs': ['E2'], 'reasoning': '依据 E2。'}]
+    _, contexts = repair_run(tmp_path / 'mixed', main=main, repairs=[])
+    assert contexts['repair'] == {**contexts['main'], 'repair_items': contexts['repair']['repair_items']}
+    # Nothing cited or related to anchor the draft: an empty view could not repair it.
+    unanchored = [proposal(claim='未知事项', evidence_refs=['E999'], reasoning='尚待核实。')]
+    _, contexts = repair_run(tmp_path / 'empty', main=unanchored, repairs=[])
+    assert contexts['repair'] == {**contexts['main'], 'repair_items': contexts['repair']['repair_items']}
+
+
+def test_old_identity_resumes_its_saved_full_repair_prompt(tmp_path):
+    from tradingagents.agents.schemas._verification_plan import canonical_sha256
+    from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
+    _, journal, _ = setup(tmp_path)
+    del journal.state['identity']['insight_repair_policy']
+    main = [proposal(), proposal(claim='毛利率变化', evidence_refs=['E999'], reasoning='毛利率下降 [E1]。')]
+
+    class Interrupted(Exception):
+        pass
+
+    def respond(stage, context, *, phase='main', crash=False):
+        # Mirror InsightModelCaller: the saved prompt digest must match on resume.
+        if stage == 'operating_quality' and phase == 'repair':
+            key, digest = 'insight.operating_quality.repair.prompt', canonical_sha256(context)
+            if journal.state.get(key, digest) != digest:
+                raise ResearchCheckpointConflict('insight prompt changed')
+            journal.put(key, digest)
+            if crash:
+                raise Interrupted
+            return {'repairs': [{'target': 1, 'proposal': proposal(claim='毛利率变化')}]}
+        if stage == 'operating_quality':
+            return {'insights': main}
+        return response(stage, context, phase=phase)
+
+    def run(caller):
+        return run_insight_research(run_id=journal.observer.run_id, ticker='002130.SZ',
+            analysis_date=date(2026, 10, 28), catalogs={'operating_quality': scoped_catalog()},
+            caller=caller, journal=journal, ensure_active=lambda: None)
+
+    with pytest.raises(Interrupted):
+        run(lambda *args, **kwargs: respond(*args, **kwargs, crash=True))
+    journal.state['identity']['insight_repair_policy'] = 'scoped-repair-v1'
+    with pytest.raises(ResearchCheckpointConflict):
+        run(respond)
+    del journal.state['identity']['insight_repair_policy']
+    report = run(respond)
+    assert [i.status for i in report.insights] == ['accepted', 'accepted']
 
 
 def test_invalid_synthesis_keeps_specialist_findings_without_default_rating(tmp_path):
