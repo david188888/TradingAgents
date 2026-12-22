@@ -190,6 +190,23 @@ describe("Insight Reader", () => {
     expect(cite).toHaveFocus();
   });
 
+  it("shows saved web excerpts without page residue and keeps the saved text reachable", () => {
+    const record = structuredClone(report);
+    const raw = "公司公布年度报告。![](//i.sso.sina.com.cn/x.png)[证券之星](javascript:;)";
+    const source = record.catalogs.operating_quality.sources[0];
+    record.catalogs.operating_quality.sources[0] = {...source, evidence_id: "web.a", content: {...source.content!, text: raw}};
+    record.catalogs.operating_quality.evidence.push({ref: "E1", fact_id: "fact-a", text: `来源《公告》载明：${raw}`, source_ids: ["web.a"]});
+    record.insights[0].source_ids = ["web.a"];
+    render(<InsightReader record={record}/>);
+    fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
+    const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
+    expect(within(dialog).getByText("E1：来源《公告》载明：公司公布年度报告。证券之星")).toHaveAttribute("title", `来源《公告》载明：${raw}`);
+    expect(within(dialog).getByText("公司公布年度报告。证券之星", {selector: "pre"})).toBeInTheDocument();
+    const saved = within(dialog).getByText("查看保存原文").closest("details")!;
+    expect(saved.open).toBe(false);
+    expect(saved.querySelector("pre")?.textContent).toBe(raw);
+  });
+
   it("keeps superseded Insights out of the current reading flow", () => {
     const record = structuredClone(report);
     record.insights.push({...record.insights[0],insight_id:"insight-old",status:"excluded",

@@ -8,6 +8,9 @@ STRUCTURED_FINANCIAL_POLICY = "structured-financial-checks-v1"
 
 FINANCIAL_DETAIL_POLICY = "financial-detail-fields-v1"
 
+# New runs strip page residue from saved web excerpts; runs saved without it keep raw excerpts.
+WEB_EXCERPT_POLICY = "web-residue-cleaning-v1"
+
 INSIGHT_WORKFLOW_VERSION = 'evidence-production-v9'
 
 INSIGHT_POLICY = 'insight-first-v1'
