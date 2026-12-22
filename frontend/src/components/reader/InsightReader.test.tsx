@@ -228,6 +228,23 @@ describe("Insight Reader", () => {
     expect(sourceLabel("cninfo.numeric_row.v2")).toBe("巨潮定期报告数值行");
   });
 
+  it("labels source limitations in Chinese and hides internal routing tags", () => {
+    const record = structuredClone(report);
+    record.catalogs.operating_quality.sources[0].limitations = ["source_reported_not_independently_verified", "selected_web_excerpt",
+      "native_dimension:operating_quality", "web_capability:context", "provider_date_estimate",
+      "announcement_list_title_not_body_or_implementation_proof", "official_numeric_layout_not_admitted", "unknown_new_code"];
+    render(<InsightReader record={record}/>);
+    fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
+    const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
+    expect(within(dialog).getByText("来源自述，未经独立核实")).toHaveAttribute("title", "source_reported_not_independently_verified");
+    expect(within(dialog).getByText("网页选段，非全文")).toBeInTheDocument();
+    expect(within(dialog).getByText("发布日期为搜索服务估计")).toBeInTheDocument();
+    expect(within(dialog).getByText("仅为公告目录标题，不代表正文内容或已实施")).toBeInTheDocument();
+    expect(within(dialog).getByText("官方 PDF 中的数值表未能可靠解析，未采用其中数值")).toBeInTheDocument();
+    expect(within(dialog).getByText("其他使用限制")).toHaveAttribute("title", "unknown_new_code");
+    expect(dialog.textContent).not.toMatch(/native_dimension|web_capability|selected_web_excerpt/);
+  });
+
   it("keeps superseded Insights out of the current reading flow", () => {
     const record = structuredClone(report);
     record.insights.push({...record.insights[0],insight_id:"insight-old",status:"excluded",

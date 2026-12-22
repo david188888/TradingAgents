@@ -52,7 +52,7 @@ const URL_REJECTIONS: Record<string, string> = {
   source_contract_unqualified: "个联网结果不符合资料格式要求，未采用",
 };
 
-function reasonLabel(reason: string): string | null {
+export function reasonLabel(reason: string): string | null {
   const [head, value = ""] = reason.split(/:(.*)/s);
   if (REASONS[reason]) return REASONS[reason];
   if (head === "profile_field_missing") return `缺少${PROFILE_FIELDS[value] ?? "部分字段"}`;

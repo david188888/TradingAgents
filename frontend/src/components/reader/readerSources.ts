@@ -1,9 +1,13 @@
 /**
- * Reader labels for saved source names and locators. Names follow the source
- * families in research/source_families.py and the dataflows adapters. Saved
- * values stay unchanged; the raw name remains available in tooltips and the
- * collapsed raw-data detail.
+ * Reader labels for saved source names, locators and limitation codes.
+ * Names follow the source families in research/source_families.py and the
+ * dataflows adapters; limitation meanings follow their producers
+ * (research/native_record.py, research/search_admission.py,
+ * execution/capability_gateway.py). Saved values stay unchanged; the raw code
+ * remains available in tooltips and the collapsed raw-data detail.
  */
+import { reasonLabel } from "./readerGaps";
+
 const SOURCE_NAMES: Record<string, string> = {
   "tencent.sina_adjusted_daily": "腾讯复权日行情", "tencent.qfq": "腾讯前复权日行情", "tushare.adjusted_daily": "Tushare 复权日行情",
   "cninfo.document_excerpt": "巨潮公告正文摘录", "cninfo.announcements": "巨潮公告目录", cninfo: "巨潮公告目录",
@@ -37,4 +41,40 @@ export function readableLocator(label: string): string {
 export function isRawFields(kind: string, text: string): boolean {
   if (kind !== "source_fields") return false;
   try { return typeof JSON.parse(text) === "object"; } catch { return false; }
+}
+
+const LIMITATIONS: Record<string, string> = {
+  web_residue_removed: "已去除网页导航与图片残留，非逐字原文",
+  source_reported_not_independently_verified: "来源自述，未经独立核实",
+  source_reported_observation: "来源自述的观察",
+  selected_web_excerpt: "网页选段，非全文",
+  selected_capability_excerpt: "补充资料选段，非全文",
+  capability_supplement: "研究过程中补充取得的资料",
+  provider_date_estimate: "发布日期为搜索服务估计",
+  publication_day_precision: "发布时间仅精确到日",
+  announcement_list_title_not_body_or_implementation_proof: "仅为公告目录标题，不代表正文内容或已实施",
+  company_disclosure_not_independent_delivery_verification: "公司自身披露，未经独立核实兑现情况",
+  selected_document_content_not_all_disclosures: "仅保存选定内容，不是全部披露",
+  source_fields_are_not_full_document_text: "结构化字段，不是文件全文",
+  partial_source_coverage: "来源覆盖不完整",
+  calculation_not_economic_causality: "代码计算，不证明经济因果",
+  source_capability_unqualified: "来源未通过资料资格检查，未采用",
+  source_point_in_time_unqualified: "无法确认资料截止日当时可用，未采用",
+  source_publication_after_cutoff_or_unqualified: "发布时间晚于资料截止日或无法确认，未采用",
+  profile_historical_vintage_unverified: "公司资料非截止日当时版本，未采用",
+  valuation_historical_vintage_unverified: "估值非截止日当时版本，未采用",
+  source_fields_missing_invalid_or_exceed_public_limit: "字段缺失、无效或超出公开长度，未采用",
+  document_metadata_unqualified: "公告元数据未通过核对，未采用",
+};
+
+/** Reader limitation chips; internal routing tags are hidden, the raw codes stay in `codes`. */
+export function sourceLimitations(codes: string[]): Array<{ text: string; codes: string[] }> {
+  const rows: Array<{ text: string; codes: string[] }> = [];
+  for (const code of codes) {
+    if (/^(native_dimension|web_capability|source_field):/.test(code)) continue;
+    const text = LIMITATIONS[code] ?? reasonLabel(code) ?? "其他使用限制";
+    const same = rows.find(row => row.text === text);
+    if (same) same.codes.push(code); else rows.push({ text, codes: [code] });
+  }
+  return rows;
 }
