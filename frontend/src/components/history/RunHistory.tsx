@@ -2,7 +2,8 @@
  * F3 - Run history sidebar list.
  *
  * Renders runs from GET /api/runs grouped by outcome: active runs first
- * (created/running/cancel_requested), then completed runs, then the most
+ * (created/running/cancel_requested), then completed runs, then completed runs
+ * without an overall judgement ("部分完成"), then the most
  * recent 3 failed runs, then cancelled/interrupted runs. Failed runs stay
  * on disk and remain clickable; only the rendered count is capped. Each item
  * shows the ticker, a colored status badge, and either the final signal or
@@ -34,6 +35,10 @@ const STATUS_BADGES: Record<RunStatusLiteral, StatusBadge> = {
   cancel_requested: { className: "", color: "var(--gold)", label: "取消中", dot: false },
   created: { className: "", color: "var(--muted)", label: "已创建", dot: false },
 };
+
+// A completed run without an overall judgement keeps status "completed" but is not shown as complete.
+const PARTIAL_BADGE: StatusBadge = { className: "", color: "var(--gold)", label: "部分完成", dot: false };
+const isPartial = (run: RunSummaryDTO): boolean => run.status === "completed" && run.synthesis_available === false;
 
 const ACTIVE_STATUSES = new Set<RunStatusLiteral>(["created", "queued", "running", "cancel_requested"]);
 const FAILED_GROUP_LIMIT = 3;
@@ -88,17 +93,19 @@ export function RunHistory({
 
   const active: RunSummaryDTO[] = [];
   const completed: RunSummaryDTO[] = [];
+  const partial: RunSummaryDTO[] = [];
   const failed: RunSummaryDTO[] = [];
   const terminated: RunSummaryDTO[] = [];
   for (const run of runs) {
     if (ACTIVE_STATUSES.has(run.status)) active.push(run);
+    else if (isPartial(run)) partial.push(run);
     else if (run.status === "completed") completed.push(run);
     else if (run.status === "failed") failed.push(run);
     else terminated.push(run);
   }
 
   const renderItem = (run: RunSummaryDTO): JSX.Element => {
-    const badge = STATUS_BADGES[run.status];
+    const badge = isPartial(run) ? PARTIAL_BADGE : STATUS_BADGES[run.status];
     const badgeStyle: CSSProperties = { color: badge.color };
     const isActive = run.run_id === run_id;
     const itemClassName = `history-item${isActive ? " active" : ""}${
@@ -108,7 +115,9 @@ export function RunHistory({
     const sub =
       run.status === "failed"
         ? errorCategoryLabel(run.error_category)
-        : run.final_signal
+        : isPartial(run)
+          ? "未形成总体判断"
+          : run.final_signal
           ? run.final_signal
           : null;
     return (
@@ -153,6 +162,7 @@ export function RunHistory({
   const groups: Array<{ title: string; items: RunSummaryDTO[]; capped?: boolean }> = [];
   if (active.length) groups.push({ title: "进行中", items: active });
   if (completed.length) groups.push({ title: "已完成", items: completed });
+  if (partial.length) groups.push({ title: "部分完成", items: partial });
   if (failed.length) {
     groups.push({
       title: showAllFailures ? `失败（${failed.length} 个）` : `失败（最近 ${Math.min(failed.length, FAILED_GROUP_LIMIT)} 个）`,

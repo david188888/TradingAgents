@@ -47,6 +47,7 @@ def recent_runs_page(
                 "error_category": item.error_category,
                 "duration_ms": duration_ms(item.created_at, item.completed_at),
                 "data_quality_level": "unknown",
+                "synthesis_available": item.synthesis_available,
             }
             for item in selected
         ],

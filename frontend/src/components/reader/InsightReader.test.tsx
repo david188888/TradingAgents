@@ -126,6 +126,14 @@ describe("Insight Reader", () => {
     expect(screen.getByText(/\[I9\]/)).toBeInTheDocument();
   });
 
+  it("states how many unknown synthesis citations were removed", () => {
+    const record = structuredClone(report);
+    record.synthesis = {judgement:"判断成立。[I1]",stance:"neutral",reasoning:"论证[I1]",limitations:"局限",next_check:"核查",
+      insight_ids:["insight-a"],reference_ids:{I1:"insight-a"},dropped_refs:["E3","N2"]};
+    render(<InsightReader record={record}/>);
+    expect(screen.getByText("综合中有 2 个无效引用编号已移除")).toHaveAttribute("title", "E3、N2");
+  });
+
   it("groups saved limitations, hides qualified coverage and counts per-URL rejections", () => {
     const record = structuredClone(report);
     record.gaps = ["unreviewed_insights", "global_coverage:fundamentals:qualified", "global_coverage:announcement_bodies:partial",

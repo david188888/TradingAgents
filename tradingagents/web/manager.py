@@ -596,7 +596,9 @@ class SingleRunManager:
             )
         current = self.store.read_snapshot(run_id)
         record = result.final_state["native_research_record"]
-        completion_summary = "研究流程已完成；部分结果与资料限制已保留。" if record["gaps"] else "研究流程已完成。"
+        synthesis_available = record["synthesis"] is not None
+        completion_summary = ("研究流程已结束，但未形成总体判断；已保留专项研究与资料限制。" if not synthesis_available
+                              else "研究流程已完成；部分结果与资料限制已保留。" if record["gaps"] else "研究流程已完成。")
         self.store.write_snapshot_atomic(
             current.evolve(
                 final_signal=result.final_signal,
@@ -617,6 +619,7 @@ class SingleRunManager:
                     "final_report_artifact_id": complete_artifacts[0].artifact_id,
                     "completed_at": completed_at,
                     "degraded_data_sources": degraded_data_sources,
+                    "synthesis_available": synthesis_available,
                 },
                 status="completed",
                 timestamp=terminal_timestamp,

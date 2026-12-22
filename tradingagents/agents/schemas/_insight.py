@@ -211,6 +211,8 @@ class SavedSynthesis(_InsightModel):
     next_check: str
     insight_ids: tuple[str, ...]
     reference_ids: dict[str, str]
+    # Unknown citations removed under drop-unknown-v1; the Reader states that they were removed.
+    dropped_refs: tuple[str, ...] = ()
 
 
 class InsightReport(_InsightModel):

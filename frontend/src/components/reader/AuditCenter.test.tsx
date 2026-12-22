@@ -242,8 +242,10 @@ describe("AuditCenter", () => {
     const record: InsightReportDTO = {schema_version:"insight-research-v1",construction:"native",run_id:summary.run_id,ticker:"000338.SZ",mode:"company_research",analysis_date:"2026-08-11",catalogs:{},insights:[],reviews:[],responses:[],synthesis:null,gaps:["operating_quality_partial", "global_coverage:operating_detail:partial", "global_gap:operating_detail:document_selected_excerpts_only"],stages:{},focus_question:null,focus_insights:[],superseded_ids:[],search_requests:{}};
     mockedResearch.mockReturnValue({process:null,record:{state:"insight_ready",schema_version:1,run_id:summary.run_id,record},loading:false,error:false,retry});
     render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
-    expect(screen.getByText("已发布研究报告")).toBeInTheDocument();
-    expect(screen.getByText(/技术记录完整不代表研究判断可靠/)).toBeInTheDocument();
+    // A published record without synthesis is not presented as a complete research report.
+    expect(screen.getByText("已发布专项研究，未形成总体判断")).toBeInTheDocument();
+    expect(screen.getByText(/本次没有总体判断或默认评级/)).toBeInTheDocument();
+    expect(screen.queryByText("已发布研究报告")).toBeNull();
     expect(screen.getByText("经营研究部分输出未形成可采纳观点。")).toHaveAttribute("title", "operating_quality_partial");
     expect(screen.getByRole("listitem", {name: "经营研究部分输出未形成可采纳观点。"})).toBeInTheDocument();
     expect(screen.queryByRole("listitem", {name: /operating_quality_partial|global_/})).toBeNull();

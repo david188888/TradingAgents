@@ -68,7 +68,7 @@ def failure_diagnostic(role, reason):
     for part in reason.split():
         code, _, count = part.rpartition(':')
         if code in _CAUSE_LABELS:
-            parts.append(f'{_CAUSE_LABELS[code]} {count}')
+            parts.append(f'{_CAUSE_LABELS[code]}（{count} 次）')
     summary = '；'.join(parts) or '未分类'
     return ModelFailureDiagnostic(stage=role, category='insight_stage_failed', action='retry_later',
         safe_message=f'本环节未形成可采用的结果：{summary}。代码：{reason}'[:300])

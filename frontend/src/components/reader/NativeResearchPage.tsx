@@ -31,9 +31,11 @@ export function NativeResearchPage({ runId, ticker, status, state, response, loa
   const stopped = status === "cancelled" || status === "interrupted";
   const insightRecord = response?.state === "insight_ready" && response.run_id === runId && response.record.run_id === runId ? response.record : null;
   const unpublished = response?.state === "unavailable" && response.run_id === runId && response.reason_code === "not_published";
+  // A published record without synthesis is partial: specialist research only, no overall judgement.
+  const partial = completed && insightRecord !== null && insightRecord.synthesis === null;
   const title = failed ? "本次研究未完成" : stopped ? status === "interrupted" ? "研究已中断" : "研究已取消"
-    : status === "cancel_requested" ? "正在取消研究" : completed ? "研究已完成" : "正在形成可核查的研究判断";
-  const statusLabel = failed ? "研究已停止" : stopped ? title : status === "cancel_requested" ? "取消中" : completed ? "研究完成" : "研究执行中";
+    : status === "cancel_requested" ? "正在取消研究" : partial ? "研究部分完成：未形成总体判断" : completed ? "研究已完成" : "正在形成可核查的研究判断";
+  const statusLabel = failed ? "研究已停止" : stopped ? title : status === "cancel_requested" ? "取消中" : partial ? "部分完成" : completed ? "研究完成" : "研究执行中";
   const recordMessage = loading ? "正在读取保存的研究记录…" : error ? "研究记录暂时无法读取。" : unpublished ? "本次未生成可读最终报告。" : "本次没有合格的已发布研究记录。";
   const flow = <ResearchFlow key={runId} process={process.response} workflowVersion={currentState?.meta.native_workflow_version}
     state={currentState} runStatus={status} selectedRole={role} onSelect={setRole} onClose={() => setRole(null)}
@@ -45,7 +47,7 @@ export function NativeResearchPage({ runId, ticker, status, state, response, loa
   return <section className="native-research-page" aria-label="证据研究" data-run={runId}>
     <header className="reader-surface-head">
       <div><span className="eyebrow">公司证据研究</span><h2>{insightRecord?.company_basics?.company_name ? <>{insightRecord.company_basics.company_name} <span className="nr-ticker">{ticker}</span></> : ticker}</h2><p className="nr-run-meta">{title} · 已保存内容可直接阅读</p></div>
-      <div className="nr-head-actions"><span className={`nr-run-status${completed ? " is-complete" : ""}`} data-stopped={failed || stopped}>{statusLabel}</span>
+      <div className="nr-head-actions"><span className={`nr-run-status${completed && !partial ? " is-complete" : ""}`} data-stopped={failed || stopped}>{statusLabel}</span>
         {completed || failed || stopped ? <button type="button" onClick={onOpenAudit}>研究检查与审计 ↗</button> : null}</div>
     </header>
     <ModelFailureNotice failures={process.response?.model_failures ?? []}/>

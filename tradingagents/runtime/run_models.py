@@ -68,6 +68,9 @@ class RunSnapshot:
     # Kept structurally present for new snapshots.  P2 fills normalized source
     # degradation entries; P0 intentionally emits the empty tuple.
     degraded_data_sources: tuple[dict[str, Any], ...] = ()
+    # False when a completed run published specialist research without an overall judgement;
+    # None for runs completed before this was recorded.
+    synthesis_available: bool | None = None
     summary: str | None = None
     error_category: str | None = None
     error_message: str | None = None
@@ -160,6 +163,7 @@ class RunSummary:
     summary: str | None = None
     error_category: str | None = None
     completed_at: str | None = None
+    synthesis_available: bool | None = None
 
     @classmethod
     def from_snapshot(cls, snapshot: RunSnapshot) -> RunSummary:
@@ -176,4 +180,5 @@ class RunSummary:
             summary=snapshot.summary,
             error_category=snapshot.error_category,
             completed_at=snapshot.completed_at,
+            synthesis_available=snapshot.synthesis_available,
         )

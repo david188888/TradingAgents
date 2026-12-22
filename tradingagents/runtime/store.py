@@ -249,6 +249,9 @@ class RunStore:
                 final_report_artifact_id=str(payload["final_report_artifact_id"]),
                 completed_at=event.timestamp,
                 degraded_data_sources=tuple(payload["degraded_data_sources"]),
+                synthesis_available=payload.get("synthesis_available")
+                if isinstance(payload.get("synthesis_available"), bool)
+                else None,
             )
         return updated
 

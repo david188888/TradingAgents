@@ -86,6 +86,15 @@ describe("in-progress role review navigation", () => {
     fireEvent.click(screen.getByRole("button",{name:"重试读取记录"}));expect(props.retry).toHaveBeenCalledOnce();
   });
 
+  it("titles a completed run without an overall judgement as partial", () => {
+    render(<NativeResearchPage runId="run-a" ticker="600803" status="completed" state={null}
+      response={{state:"insight_ready",schema_version:1,run_id:"run-a",record:stageReport}} loading={false} error={false}
+      onOpenAudit={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} onResume={vi.fn()} onNewResearch={vi.fn()} />);
+    expect(screen.getByText(/研究部分完成：未形成总体判断/)).toBeInTheDocument();
+    expect(screen.getByText("部分完成")).not.toHaveClass("is-complete");
+    expect(screen.queryByText(/研究已完成/)).toBeNull();
+  });
+
   it("renders saved specialist Insights inline without presenting them as a final report", () => {
     vi.mocked(useReaderAgent).mockImplementation((_runId, role) => ({
       response: role === "operating_quality" ? {schema_version:1,run_id:"run-a",source_sequence:5,role_key:"operating_quality",availability:"insight_stage_available",

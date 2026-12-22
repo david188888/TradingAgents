@@ -193,6 +193,25 @@ def test_saved_identity_without_revision_policy_resumes_with_immediate_supersess
     assert 'insight_revision_policy' not in native_identity(course)
 
 
+def test_saved_identity_without_synthesis_reference_policy_resumes_unchanged(tmp_path):
+    from tradingagents.execution.models import AnalysisRequest
+    from tradingagents.execution.native_runner import native_identity, validate_native_resume
+    from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
+    observer, journal, _ = setup(tmp_path)
+    request = AnalysisRequest('002130.SZ', '2026-10-28')
+    identity = native_identity(request)
+    assert identity['synthesis_reference_policy'] == 'drop-unknown-v1'
+    saved = {key: value for key, value in identity.items() if key != 'synthesis_reference_policy'}
+    journal.put('identity', saved)
+    assert validate_native_resume(observer.store, observer.run_id, request) == saved
+    journal.put('identity', {**identity, 'synthesis_reference_policy': 'drop-unknown-v0'})
+    with pytest.raises(ResearchCheckpointConflict):
+        validate_native_resume(observer.store, observer.run_id, request)
+    course = AnalysisRequest('002130.SZ', '2026-10-28', effective_config={
+        'course_archived_evidence_only': True, 'evidence_search_enabled': False})
+    assert 'synthesis_reference_policy' not in native_identity(course)
+
+
 def test_saved_identity_without_web_excerpt_policy_still_resumes(tmp_path):
     from tradingagents.execution.models import AnalysisRequest
     from tradingagents.execution.native_runner import native_identity, validate_native_resume

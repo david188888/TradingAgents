@@ -112,7 +112,9 @@ export interface InsightReportDTO {
   responses: Array<{ target_id: string; action: "maintain" | "revise" | "withdraw" | "uncertain";
     reasoning: string; source_ids: string[]; replacement_id: string | null; note: SavedInsightDTO }>;
   synthesis: { judgement: string; stance: "favorable" | "neutral" | "unfavorable" | null;
-    reasoning: string; limitations: string; next_check: string; insight_ids: string[]; reference_ids: Record<string, string> } | null;
+    reasoning: string; limitations: string; next_check: string; insight_ids: string[]; reference_ids: Record<string, string>;
+    /** Unknown citations removed under drop-unknown-v1; absent in older records. */
+    dropped_refs?: string[] } | null;
   gaps: string[]; stages: Record<string, string>;
   company_basics?: CompanyBasicsV1DTO | null;
   focus_question: string | null; focus_insights: SavedInsightDTO[];
@@ -311,6 +313,8 @@ export interface RunSnapshotDTO {
   completed_at?: string | null;
   /** P0 preserves the contract shape; P2 populates normalized entries. */
   degraded_data_sources?: DegradedSourceSummaryDTO[];
+  /** False when a completed run has no overall judgement; null/absent when not recorded. */
+  synthesis_available?: boolean | null;
   summary?: string | null;
   error_category?: string | null;
   error_message?: string | null;
@@ -345,6 +349,7 @@ export interface RunSummaryDTO {
   final_signal?: string | null;
   summary?: string | null;
   error_category?: string | null;
+  synthesis_available?: boolean | null;
 }
 
 export interface ArtifactMetadataDTO {
@@ -371,6 +376,7 @@ export interface RecentRunsPageDTO {
     error_category: string | null;
     duration_ms: number | null;
     data_quality_level: DataQualityLevelDTO;
+    synthesis_available?: boolean | null;
   }>;
   next_cursor: string | null;
 }

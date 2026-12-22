@@ -34,6 +34,7 @@ from tradingagents.research.insight_supplement import (
     supported_prior,
 )
 from tradingagents.research.insights import (
+    _REFERENCE,
     compile_insights as _compile_insights,
     normalize_insight_references,
     project_insight_text,
@@ -46,6 +47,7 @@ from tradingagents.research.native_versions import (
     REVISION_POLICY,
     SCOPED_REPAIR_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICIES,
+    SYNTHESIS_REFERENCE_POLICY,
 )
 from tradingagents.research.numeric_catalog import render_numeric_anchor
 from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
@@ -1098,6 +1100,13 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                           if slim else r.model_dump(mode='json') for r in responses],
             'reviewed_targets': [{'ref': i['ref'], 'insight_id': i['insight_id']} for i in review_context['insights']], 'gaps': gaps,
             'sources': catalog_prompt(synthesis_catalog, compact=compact, include_passages=not slim, omit_empty=slim)}
+        SYNTHESIS_TEXT = ('judgement', 'reasoning', 'limitations', 'next_check')
+        drop_unknown = identity.get('synthesis_reference_policy') == SYNTHESIS_REFERENCE_POLICY
+
+        def check_synthesis(value):
+            return compile_insights({'insights': [{'claim': value.judgement,
+                'evidence_refs': list(value.insight_refs), 'reasoning': value.reasoning,
+                'limitations': value.limitations + '\n' + value.next_check}]}, catalog=final_catalog, role='synthesis', analysis_date=None).items[0]
         synthesis_issues = []
         for phase in ('main', 'repair'):
             repair_context = context if phase == 'main' else {
@@ -1111,20 +1120,35 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                 value = SynthesisProposal.model_validate(raw)
                 aliases = set(targets)
                 value = value.model_copy(update={field: normalize_insight_references(getattr(value, field), aliases)
-                    for field in ('judgement', 'reasoning', 'limitations', 'next_check')})
-                checked = compile_insights({'insights': [{'claim': value.judgement,
-                    'evidence_refs': list(value.insight_refs), 'reasoning': value.reasoning,
-                    'limitations': value.limitations + '\n' + value.next_check}]}, catalog=final_catalog, role='synthesis', analysis_date=None).items[0]
+                    for field in SYNTHESIS_TEXT})
+                checked = check_synthesis(value)
+                dropped = ()
+                if checked.status != 'accepted' and drop_unknown and 'reference_unknown' in checked.issues:
+                    # Remove only unknown citations; any other defect, or no valid [I] left, still fails.
+                    dropped = tuple(ref for ref in dict.fromkeys((*value.insight_refs,
+                        *(ref for field in SYNTHESIS_TEXT for ref in _REFERENCE.findall(getattr(value, field)))))
+                        if ref not in aliases)
+                    stripped = value.model_copy(update={'insight_refs': tuple(r for r in value.insight_refs if r in aliases),
+                        **{field: _REFERENCE.sub(lambda m, drop=dropped: '' if m[1] in drop else m[0], getattr(value, field))
+                           for field in SYNTHESIS_TEXT}})
+                    retried = check_synthesis(stripped)
+                    if retried.status == 'accepted' and all(getattr(stripped, f).strip() for f in SYNTHESIS_TEXT):
+                        value, checked = stripped, retried
+                        journal.put('insight.diagnostics.synthesis', ['reference_unknown_dropped'])
                 if checked.status != 'accepted':
                     synthesis_issues = sorted(set(checked.issues))
                     raise ValueError('synthesis_reference_invalid')
                 synthesis = SavedSynthesis(judgement=value.judgement, stance=value.stance,
                     reasoning=value.reasoning, limitations=value.limitations, next_check=value.next_check,
-                    insight_ids=checked.fact_ids, reference_ids={key: item.insight_id for key, item in targets.items()})
+                    insight_ids=checked.fact_ids, reference_ids={key: item.insight_id for key, item in targets.items()},
+                    dropped_refs=dropped)
                 break
             except (ValueError, ValidationError):
                 if not synthesis_issues:
                     synthesis_issues = ['synthesis_shape_invalid']
+                # Keep the rejected model output for diagnosis; it carries no credentials.
+                if raw is not None:
+                    journal.put(f'insight.raw.synthesis.{phase}', raw)
                 if journal.state.get(f'insight.failure.synthesis.{phase}') == 'response_unknown':
                     break
         if synthesis_issues:

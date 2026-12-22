@@ -101,6 +101,16 @@ describe("RunHistory", () => {
     expect(screen.getByText(/● 运行中/)).toBeInTheDocument();
   });
 
+  it("does not list a completed run without an overall judgement as completed", () => {
+    const partial: RunSummaryDTO = { ...FIXTURES[0], run_id: "run-partial", ticker: "002130.SZ", synthesis_available: false };
+    render(<RunHistory runs={[partial]} loading={false} error={null} onDeleteRun={vi.fn()} onClearHistory={vi.fn()} />);
+
+    expect(screen.getByText("部分完成", { selector: ".history-group-title" })).toBeInTheDocument();
+    expect(screen.getByText("部分完成", { selector: ".status-badge" })).toBeInTheDocument();
+    expect(screen.getByText(/未形成总体判断/)).toBeInTheDocument();
+    expect(screen.queryByText("已完成")).toBeNull();
+  });
+
   it("groups runs into active / completed / failed sections", () => {
     render(<RunHistory runs={FIXTURES} loading={false} error={null} onDeleteRun={vi.fn()} onClearHistory={vi.fn()} />);
 
