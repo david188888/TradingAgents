@@ -40,7 +40,7 @@ Dedicated interfaces collect company and quantitative data; DeepSeek/Tavily add 
 | Append-only attempts, budgets, events and report publication | `runtime/`, `execution/budget.py`, `native_publication.py` |
 | HTTP, scheduling and saved projections | `web/` |
 | Terminal configuration, lifecycle and presentation | `cli/config.py`, `cli/research.py`, `cli/main.py` |
-| Research experiments (not used by product runs) | `experiments/course_study/` (runners, offline evaluation), `tradingagents/experiments/` (frozen-input fork, course Jev profile) |
+| Research experiments (not used by product runs) | `experiments/course_study/` (runners, offline evaluation), `experiments/replay/` (frozen-input replay of product variants), `tradingagents/experiments/` (frozen-input fork, course Jev profile) |
 | Browser transport and presentation | `frontend/src/api/`, `state/`, `hooks/`, `components/` |
 
 Dependency direction is adapters → execution/runtime → graph/research/dataflows/domain schemas. Provider I/O stays outside the graph. Native collection and the capability gateway own source selection. The collector passes captured sources and capability outcomes through an in-memory draft. V9 builds the saved `EvidenceRecord` from those inputs, then derives specialist views from its admitted facts. Source and numeric schema versions identify individual contracts.

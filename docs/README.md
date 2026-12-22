@@ -20,6 +20,7 @@ Read only what your task needs:
 - [Observability and replay](operations/observability-replay.md): safe diagnostics, event recovery and saved-run replay.
 - [CLI research](operations/cli-research.md): terminal configuration, preflight, non-interactive JSONL, Markdown export and V9 resume.
 - [Course study](../experiments/course_study/README.md): the frozen-input A/B/C review-policy experiment and its offline evaluation; research code outside the product workflow.
+- [Frozen-input product replay](../experiments/replay/README.md): replay a frozen parent's downstream under named product variants and compare usage, L0 checks and Insights offline.
 - [Decisions API guide](openrouter-decisions-agent-guide.md): OpenRouter Decisions API request and response shapes for Decider Flash and Jev.
 
 Coding Agents use [AGENTS.md](../AGENTS.md) and its scoped guides. Machine contracts live in code;
