@@ -24,10 +24,17 @@ def _operating_sources(record):
     return FINANCIAL_SOURCES | FINANCIAL_DETAIL_SOURCES | OPERATING_SOURCES
 
 
-def fact_views(record, *, valuation=False):
+def fact_views(record, *, valuation=False, market_valuation=False):
+    """market_valuation (valuation-to-market-v1) routes valuation facts to market_context.
+
+    The valuation percentile and reference-range anchors also require every fact of their
+    earnings-base source, so those facts are shared with market_context as well.
+    """
     sources = {source.evidence_id: source for source in record.evidence}
     metric_sources = {key for metric in record.metrics if metric.availability == "available"
                       for key in metric.input_evidence_ids}
+    valuation_sources = _valuation_sources(record) if valuation or market_valuation else frozenset()
+    earnings_base = set(record.valuation.input_evidence_ids) if market_valuation and record.valuation else set()
     views = {role: [] for role in ROLE_ORDER}
     for fact in record.claims:
         if fact.kind != "fact":
@@ -46,8 +53,12 @@ def fact_views(record, *, valuation=False):
             if len(roles) == 1:
                 views[roles[0]].append(fact)
             continue
-        if valuation and any(name in _valuation_sources(record) for name in names) or any(name in _operating_sources(record) for name in names):
+        if any(name in valuation_sources for name in names):
+            views["market_context" if market_valuation else "operating_quality"].append(fact)
+        elif any(name in _operating_sources(record) for name in names):
             views["operating_quality"].append(fact)
+            if earnings_base.intersection(evidence_ids):
+                views["market_context"].append(fact)
         elif any(name in BODY_SOURCES for name in names):
             role = "operating_quality" if "native_dimension:operating_quality" in fact.limitations else "event_context"
             views[role].append(fact)

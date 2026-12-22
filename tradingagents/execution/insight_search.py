@@ -16,7 +16,8 @@ from tradingagents.research.native_policy import fact_views
 from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
 
 
-def collect_insight_supplement(record, questions, *, coordinator, ledger, round_id, excerpt_policy=None):
+def collect_insight_supplement(record, questions, *, coordinator, ledger, round_id, excerpt_policy=None,
+                               market_valuation=False):
     if round_id not in (1, 2, 3) or sum(map(len, questions.values())) > 3:
         raise ValueError('insight_search_round_scope')
     identity = canonical_sha256({'record': record, 'questions': questions})
@@ -65,5 +66,5 @@ def collect_insight_supplement(record, questions, *, coordinator, ledger, round_
                 gaps.append('search_budget_or_time_exhausted')
         ledger.record_result(key, {'input': identity, 'record': current.model_dump(mode='json'), 'gaps': gaps})
     return current, {'catalogs': {role: build_insight_catalog(current, facts=facts)
-        for role, facts in fact_views(current, valuation=True).items()},
+        for role, facts in fact_views(current, valuation=True, market_valuation=market_valuation).items()},
         'affected_roles': list(affected_roles(record, current)), 'gaps': gaps}

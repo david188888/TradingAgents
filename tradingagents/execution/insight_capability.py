@@ -10,7 +10,7 @@ from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
 
 
 def collect_capability_supplement(record, requests, *, ledger, ensure_active, round_id,
-                                  session=None, available_requirements=frozenset()):
+                                  session=None, available_requirements=frozenset(), market_valuation=False):
     """requests: {role: (request dict, ...)}; returns (record, result) like the search supplement."""
     identity = canonical_sha256({'record': record, 'requests': requests})
     key = f'insight.capability.round.{round_id}'
@@ -24,11 +24,12 @@ def collect_capability_supplement(record, requests, *, ledger, ensure_active, ro
         for role, values in requests.items():
             result = execute_capability_requests(values, role=role, ticker=record.ticker,
                 cutoff=record.analysis_date, ledger=ledger, ensure_active=ensure_active,
-                session=session, available_requirements=available_requirements)
+                session=session, available_requirements=available_requirements,
+                market_valuation=market_valuation)
             gaps.extend(result.gaps)
             if result.admitted.observations:
                 current = append_admission(current, result.admitted, round_id=f'capability.{round_id}.{role}')
         ledger.record_result(key, {'input': identity, 'record': current.model_dump(mode='json'), 'gaps': gaps})
     return current, {'catalogs': {role: build_insight_catalog(current, facts=facts)
-        for role, facts in fact_views(current, valuation=True).items()},
+        for role, facts in fact_views(current, valuation=True, market_valuation=market_valuation).items()},
         'affected_roles': list(affected_roles(record, current)), 'gaps': list(gaps)}

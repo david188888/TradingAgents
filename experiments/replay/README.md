@@ -36,8 +36,9 @@ the product runner then resumes it, so evidence collection never runs.
 Variant overlays may use the initial-boundary fields plus `insight_experiment` (`compact`/`columnar`
 selects `insight-handoff-v4`). The replay-only key `insight_repair_policy` shapes the child identity, not
 its config: omitted keeps today's default `scoped-repair-v1`; `null` selects the legacy repair prompt
-that checkpoints without the key resume with. A later evidence-view version (T1.2) is added to
-`EVIDENCE_VARIANT_FIELDS` once the product freezes it. The children inherit the parent's model
+that checkpoints without the key resume with. The replay-only key `specialist_evidence_policy` works the
+same way: omitted keeps `valuation-to-market-v1`; `null` keeps valuation evidence and cards with the
+operating specialist, as checkpoints without the key resume. The children inherit the parent's model
 configuration, including Jev; set `jev_verification_enabled: false` to leave Jev out. The dry run lists
 `identity_drift`: identity fields where today's code freezes something different from the parent.
 

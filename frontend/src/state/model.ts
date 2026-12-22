@@ -292,12 +292,12 @@ const ROLE_REGISTRY: readonly RoleDefinition[] = [
   ["evidence", "Evidence freeze"],
   ["operating_quality", "Operating quality"],
   ["event_context", "Event context"],
-  ["market_context", "Market context"],
+  ["market_context", "Valuation and market"],
   ["jev_verify", "Jev verification"],
   ["challenge", "Evidence challenge"],
   ["response_operating_quality", "Operating reply"],
   ["response_event_context", "Event reply"],
-  ["response_market_context", "Market reply"],
+  ["response_market_context", "Valuation and market reply"],
   ["synthesis", "Research synthesis"],
 ].map(([key, label]) => ({ actor_id: `native.${key}`, node_id: key, team_id: "native", display_name: label, icon_id: "verified-magnifier" }));
 const FOCUS_ROLE: RoleDefinition = {actor_id:"native.focus_response",node_id:"focus_response",team_id:"native",display_name:"Focus response",icon_id:"verified-magnifier"};
