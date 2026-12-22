@@ -22,7 +22,9 @@ export function formatAmount(value: string, unit: string): string {
 
 const TEXT_AMOUNT = /= (-?\d+(?:\.\d+)?) (CNY\/share|CNY_YI|CNY|signed_return_fraction|return_fraction|ratio|multiple)(?=[。；，,\s]|$)/g;
 const FIELD_CODE = /（[a-z_]+\.[a-z0-9_]+）/g;
-const PERIOD_PAIR = /本期 (-?\d+(?:\.\d+)?)，上年同期间 (-?\d+(?:\.\d+)?) CNY/g;
+// research/minimum_evidence.py `fact_statement` writes `未披露` for a blank PDF cell.
+const PERIOD_PAIR = /本期 (-?\d+(?:\.\d+)?|未披露)，上年同期间 (-?\d+(?:\.\d+)?|未披露) CNY/g;
+const periodAmount = (value: string) => value === "未披露" ? value : formatAmount(value, "CNY");
 // `公司披露 <period>（<freq>）<raw PDF label>：本期 …` from research/native_record.py official-row facts.
 const OFFICIAL_ROW = /^(公司披露 \S+?（[^（）]+）)(.+?)：本期 /;
 const BARE_FIELD = /\b(?:income|balancesheet|cashflow)\.[a-z0-9_]+\b/g;
@@ -49,7 +51,7 @@ export function readableFact(text: string, labels: Record<string, string> = {}):
   if (text.startsWith("公司经营披露：")) return readableSegment(text);
   return (text.startsWith("来源《") ? cleanWebExcerpt(text) : text).replace(FIELD_CODE, "").replace(BARE_FIELD, code => labels[code] ?? code)
     .replace(OFFICIAL_ROW, (_, head: string, label: string) => `${head}${cleanRowLabel(label)}：本期 `)
-    .replace(PERIOD_PAIR, (_, current: string, prior: string) => `本期 ${formatAmount(current, "CNY")}，上年同期 ${formatAmount(prior, "CNY")}`)
+    .replace(PERIOD_PAIR, (_, current: string, prior: string) => `本期 ${periodAmount(current)}，上年同期 ${periodAmount(prior)}`)
     .replace(TEXT_AMOUNT, (_, value: string, unit: string) => `= ${formatAmount(value, unit)}`);
 }
 
@@ -117,7 +119,7 @@ function renderedUnit(unit: string): [string, number, number | null] {
 }
 
 /** The context and label text `render_numeric_anchor` writes before the number. */
-export function renderedAnchorPrefix(anchor: NumericAnchorV1DTO): string {
+function renderedAnchorPrefix(anchor: NumericAnchorV1DTO): string {
   const meta = anchor.metadata;
   const parts = [anchor.subject];
   if ("report_period" in meta) parts.push(meta.report_period + ("frequency" in meta ? `（${meta.frequency}）` : "报告期"));
@@ -142,8 +144,10 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 
 /**
  * Display-only: replace each inline numeric binding written by `render_numeric_anchor`
- * ("subject · period · basis · label value（basis）") with a compact "label value" and the
- * caller's marker. Only fragments that match a given anchor exactly, value included, change.
+ * ("subject · period · basis · label value（basis）") with a compact "value unit" and the
+ * caller's marker. The prose already names the metric, so the label, period and basis move
+ * to the marker's title and the evidence drawer. Only fragments that match a given anchor
+ * exactly, value included, change.
  */
 export function compactAnchors(text: string, anchors: NumericAnchorV1DTO[], marker: (anchor: NumericAnchorV1DTO) => string = () => ""): string {
   let result = text;
@@ -155,9 +159,7 @@ export function compactAnchors(text: string, anchors: NumericAnchorV1DTO[], mark
     const expected = Number(anchor.value) * scale;
     result = result.replace(pattern, (match, number: string) => {
       const same = digits === null ? number === anchor.value : Math.abs(Number(number) - expected) <= 0.5 * 10 ** -digits + 1e-9;
-      if (!same) return match;
-      const label = (anchor.metadata.observation_role === "previous" ? "上年同期" : "") + numericLabel(anchor);
-      return `${label} ${number}${unit === "%" ? "" : " "}${unit}${marker(anchor)}`;
+      return same ? `${number}${unit === "%" ? "" : " "}${unit}${marker(anchor)}` : match;
     });
   }
   return result;
@@ -178,7 +180,8 @@ const META_LABELS: Record<string, string> = {
 const META_VALUES: Record<string, Record<string, string>> = {
   price_basis: PRICE_BASIS,
   observation_role: { current: "本期", previous: "上年同期" },
-  check_status: { passed: "通过" },
+  // `check_status` values: agents/schemas/_evidence_checks.py check `status`.
+  check_status: { passed: "通过", conflict: "存在冲突", unavailable: "无法核对" },
   quote_basis: { unsettled_session_snapshot: "尚未结算快照，非收盘价" },
 };
 

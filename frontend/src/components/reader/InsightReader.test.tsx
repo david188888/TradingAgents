@@ -47,8 +47,9 @@ const payablesText = "002130.SZ · 2025-06-30（H1） · 上年同期 · 经营�
 
 describe("inline numeric bindings", () => {
   it("compacts saved anchor fragments and keeps unmatched text", () => {
-    expect(compactAnchors(`存货余额${inventoryText}逐期上升`, [inventory], () => "[M]")).toBe("存货余额存货 11.39 亿元[M]逐期上升");
-    expect(compactAnchors(`上年同期为${payablesText}。`, [payables])).toBe("上年同期为上年同期经营性应付项目增加 0.37 亿元。");
+    // The prose names the metric; inline text keeps only "value unit" and the marker.
+    expect(compactAnchors(`存货余额为${inventoryText}逐期上升`, [inventory], () => "[M]")).toBe("存货余额为11.39 亿元[M]逐期上升");
+    expect(compactAnchors(`高于上年同期${payablesText}。`, [payables])).toBe("高于上年同期0.37 亿元。");
     // A different value is not this anchor: the saved fragment stays.
     const other = inventoryText.replace("11.39", "12.33");
     expect(compactAnchors(other, [inventory])).toBe(other);
@@ -181,6 +182,10 @@ describe("Insight Reader", () => {
       .toBe("公司披露 2026-06-30（H1）净利润：本期 5.92 亿元，上年同期 6.04 亿元；PDF 第 182 页，原表单位 元。");
     expect(readableFact("公司披露 2026-06-30（H1）经营性应付项目的增加（减少以“－”号填：本期 176000000，上年同期间 37000000 CNY；PDF 第 182 页，原表单位 元。"))
       .toBe("公司披露 2026-06-30（H1）经营性应付项目增加：本期 1.76 亿元，上年同期 3700.00 万元；PDF 第 182 页，原表单位 元。");
+    expect(readableFact("公司披露 2026-06-30（H1）其他：本期 未披露，上年同期间 未披露 CNY；PDF 第 182 页，原表单位 元。"))
+      .toBe("公司披露 2026-06-30（H1）其他：本期 未披露，上年同期 未披露；PDF 第 182 页，原表单位 元。");
+    expect(readableFact("公司披露 2026-06-30（H1）其他：本期 1000000，上年同期间 未披露 CNY；PDF 第 182 页，原表单位 元。"))
+      .toBe("公司披露 2026-06-30（H1）其他：本期 100.00 万元，上年同期 未披露；PDF 第 182 页，原表单位 元。");
     expect(readableFact("公司经营披露：报告期 2026-06-30，product 分类“通信线缆”，revenue=1551939924.08，cost=1260314983.44，gross_margin_percent=18.79；代码计算毛利润（营业收入−营业成本）291624940.64 CNY，占同一product分类毛利润合计 21.3089%，不是净利润贡献；金额 CNY，百分比字段单位 %，原表见 PDF 第 24 页。"))
       .toBe("公司经营披露：报告期 2026-06-30，分产品“通信线缆”，营业收入 15.52 亿元，营业成本 12.60 亿元，毛利率 18.79%；代码计算毛利润（营业收入−营业成本）2.92 亿元，占分产品毛利润合计 21.31%，不是净利润贡献，原表见 PDF 第 24 页。");
     expect(readableRendered("最近保存收盘价为 002130.SZ · 2026-12-21 · 价格口径 qfq · 复权锚点 2026-12-21 · 已保存收盘价 13.8700元/股（行情观察）（002130.SZ · 2026-12-21 · 复权价口径 qfq），与区间一致（002130.SZ · 2026-12-01）"))
@@ -244,16 +249,32 @@ describe("Insight Reader", () => {
     record.insights[0].numeric_ids = ["num.inventory"];
     record.insights[0].rendered = {...record.insights[0].rendered, claim: `存货余额${inventoryText}上升`, reasoning: `存货${inventoryText}。`};
     render(<InsightReader record={record}/>);
-    expect(document.querySelector(".ir-insight h4")).toHaveTextContent("存货余额存货 11.39 亿元ⓘ上升");
+    expect(document.querySelector(".ir-insight h4")).toHaveTextContent("存货余额11.39 亿元ⓘ上升");
     expect(document.body.textContent).not.toContain("期间长度未另行认定");
-    const marks = screen.getAllByRole("button", {name: /^查看数值口径：002130\.SZ · 2025-09-30报告期/});
+    const marks = screen.getAllByRole("button", {name: /^查看数值口径：存货 11\.39 亿元（实际披露） · 002130\.SZ · 报告期 2025-09-30/});
     expect(marks).toHaveLength(2);
-    expect(marks[0].getAttribute("title")).toContain("口径 合并报表，期间长度未另行认定 · 存货 11.39 亿元（实际披露）");
+    expect(marks[0].getAttribute("title")).toBe("存货 11.39 亿元（实际披露） · 002130.SZ · 报告期 2025-09-30 · 口径 合并报表，期间长度未另行认定");
     fireEvent.click(marks[1]);
     const dialog = screen.getByRole("dialog", {name: "查看数值依据"});
     expect(within(dialog).getByText("存货").closest("section")).toHaveClass("is-focus");
     expect(within(dialog).getByText(/报告期 2025-09-30/)).toBeTruthy();
-    expect(within(dialog).getByRole("heading", {level: 3}).nextElementSibling).toHaveTextContent("存货余额存货 11.39 亿元上升");
+    expect(within(dialog).getByRole("heading", {level: 3}).nextElementSibling).toHaveTextContent("存货余额11.39 亿元上升");
+  });
+
+  it("titles a check-status number in Chinese with its clean row label", () => {
+    const record = structuredClone(report);
+    const receivables = {...payables, anchor_id: "num.receivables", definition_key: "official.cash_bridge.operating_receivables.previous",
+      label: "经营性应收项目的减少（增加以“－”号填", value: "-281886839",
+      metadata: {...payables.metadata, check_id: "cash_conversion", check_status: "conflict"}};
+    const text = "002130.SZ · 2025-06-30（H1） · 上年同期 · 检查状态 conflict · 经营性应收项目的减少（增加以“－”号填 -2.82亿元（会计核查，不证明经济因果）";
+    record.catalogs.operating_quality.numbers.push({ref: "N1", anchor: receivables});
+    record.insights[0].numeric_ids = ["num.receivables"];
+    record.insights[0].rendered = {...record.insights[0].rendered, claim: `上年同期经营性应收调整为${text}`};
+    render(<InsightReader record={record}/>);
+    expect(document.querySelector(".ir-insight h4")).toHaveTextContent("上年同期经营性应收调整为-2.82 亿元ⓘ");
+    const title = screen.getByRole("button", {name: /^查看数值口径：/}).getAttribute("title");
+    expect(title).toBe("经营性应收项目减少 -2.82 亿元（会计核查，不证明经济因果） · 002130.SZ · 期间 H1 · 页码 182 · 报告期 2025-06-30 · 上年同期 · 检查状态 存在冲突");
+    expect(title).not.toMatch(/conflict|号填/);
   });
 
   it("closes the evidence drawer on Escape from any target and leaves no backdrop", () => {
