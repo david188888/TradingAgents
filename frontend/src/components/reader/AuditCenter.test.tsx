@@ -281,6 +281,14 @@ describe("AuditCenter", () => {
     expect(screen.getByText("运行 · 已完成")).toBeInTheDocument();
     expect(screen.getByText("公司研究")).toBeInTheDocument();
     expect(screen.queryByText(/RUN|COMPLETED|company_research/)).toBeNull();
+    expect(screen.getByText("目录")).toBeInTheDocument();
+    expect(screen.getByText("审计中心 · 研究检查")).toBeInTheDocument();
+    expect(screen.queryByText(/Audit Center|Index|seq \d/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Prompt 与配置/ }));
+    expect(screen.getByText("Prompt 快照")).toBeInTheDocument();
+    expect(screen.getByText("生效配置")).toBeInTheDocument();
+    expect(screen.getAllByText(/已脱敏/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Prompt snapshots|· redacted/)).toBeNull();
   });
 
   it("shows a neutral state while the research record is still loading", () => {

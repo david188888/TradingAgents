@@ -9,7 +9,7 @@ import type {
   AuditSummaryDTO,
 } from "../../api/contracts";
 import { useAuditDetail, useAuditResearch, useAuditSummary } from "../../hooks/useAudit";
-import { AuditDetailPanel } from "./AuditDetailPanel";
+import { AuditDetailPanel, EXPOSURE_LABELS, REDACTION_LABELS } from "./AuditDetailPanel";
 import { AuditResearchOverview } from "./AuditResearchOverview";
 
 export type AuditSectionId =
@@ -215,9 +215,9 @@ export function AuditCenter({
       >
         <header className="audit-center-head">
           <div className="audit-center-identity">
-            <span className="audit-center-seal" aria-hidden="true">AC</span>
+            <span className="audit-center-seal" aria-hidden="true">审</span>
             <div>
-              <span className="eyebrow">Audit Center · 研究检查</span>
+              <span className="eyebrow">审计中心 · 研究检查</span>
               <h2 id="audit-center-title">审计中心</h2>
               <p className="qr-meta">核对研究能否使用、失败原因和资料限制。</p>
             </div>
@@ -225,7 +225,7 @@ export function AuditCenter({
           <div className="audit-center-runline">
             <strong>{summary?.run.ticker ?? "读取中"}</strong>
             <span>{summary ? statusLabel(summary.run.status) : "等待摘要"}</span>
-            {technical ? <span>{summary ? `seq ${summary.source_sequence}` : "—"}</span> : null}
+            {technical ? <span>{summary ? `记录序号 ${summary.source_sequence}` : "—"}</span> : null}
             {summaryState.refreshing ? <span className="audit-refreshing">正在校验…</span> : null}
           </div>
           <div className="audit-center-actions">
@@ -251,7 +251,7 @@ export function AuditCenter({
           aria-hidden={narrow && selection !== null ? true : undefined}
         >
           <nav className="audit-center-nav" aria-label="审计分区">
-            <span className="audit-nav-label">Index / 目录</span>
+            <span className="audit-nav-label">目录</span>
             <button type="button" className={!technical ? "active" : ""} aria-current={!technical ? "page" : undefined} onClick={() => { setTechnical(false); setSelection(null); }}><span>01</span>研究检查</button>
             <button type="button" className={technical ? "active" : ""} aria-expanded={technical} onClick={() => { setTechnical(value => !value); setSelection(null); setSection("overview"); }}><span>02</span>技术排查</button>
             {technical ? (Object.keys(SECTION_LABELS) as AuditSectionId[]).map((id, index) => {
@@ -297,7 +297,7 @@ export function AuditCenter({
               <div className="audit-summary-state">
                 <span aria-hidden="true">!</span>
                 <h4>审计摘要当前不可用</h4>
-                <p>研究正文保持不变；系统不会自动读取 raw 内容。</p>
+                <p>研究正文保持不变；系统不会自动读取原始内容。</p>
                 <button type="button" onClick={summaryState.refresh}>重新读取审计摘要</button>
               </div>
             ) : null}
@@ -325,7 +325,7 @@ export function AuditCenter({
           <aside className="audit-detail-empty" aria-label="审计详情">
             <span aria-hidden="true">↗</span>
             <h3>选择一项记录</h3>
-            <p>摘要不会自动读取 Prompt、配置值或 artifact 内容。</p>
+            <p>摘要不会自动读取 Prompt、配置值或产物内容。</p>
           </aside>
         ) : null}
       </div>
@@ -415,7 +415,7 @@ function AuditSection({
       <AuditItemButton
         key={item.item_id}
         title={item.tool_name}
-        meta={`${statusLabel(item.status)} · ${item.execution_count} 次执行 · ${item.cache_status}`}
+        meta={`${statusLabel(item.status)} · ${item.execution_count} 次执行 · ${item.cache_status === "not_recorded" ? "缓存状态未记录" : `缓存 ${item.cache_status}`}`}
         highlighted={context?.itemId === item.item_id}
         onClick={(event) => onSelect({ kind: "tool", id: item.item_id }, event.currentTarget)}
       />
@@ -428,23 +428,23 @@ function AuditSection({
   }
   return (
     <div className="audit-prompt-config">
-      <AuditSubsection title="Prompt snapshots" count={summary.prompts.length}>
+      <AuditSubsection title="Prompt 快照" count={summary.prompts.length}>
         {summary.prompts.map((item) => (
           <AuditItemButton
             key={item.item_id}
             title={item.label}
-            meta={`${item.actor_id ?? "未知角色"} · ${item.redaction_status}`}
+            meta={`${item.actor_id ?? "未知角色"} · ${REDACTION_LABELS[item.redaction_status] ?? item.redaction_status}`}
             highlighted={context?.itemId === item.item_id}
             onClick={(event) => onSelect({ kind: "prompt", id: item.item_id }, event.currentTarget)}
           />
         ))}
       </AuditSubsection>
-      <AuditSubsection title="Effective config" count={summary.configs.length}>
+      <AuditSubsection title="生效配置" count={summary.configs.length}>
         {summary.configs.map((item) => (
           <AuditItemButton
             key={item.item_id}
             title={item.label}
-            meta={`${item.actor_id ?? "运行级"} · ${item.redaction_status}`}
+            meta={`${item.actor_id ?? "运行级"} · ${REDACTION_LABELS[item.redaction_status] ?? item.redaction_status}`}
             highlighted={context?.itemId === item.item_id}
             onClick={(event) => onSelect({ kind: "config", id: item.item_id }, event.currentTarget)}
           />
@@ -535,7 +535,7 @@ function ArtifactButton({
   return (
     <AuditItemButton
       title={item.is_report ? `已发布报告 · ${item.label}` : item.label}
-      meta={`${item.media_type} · ${item.byte_size} B · ${item.content_exposure}`}
+      meta={`${item.media_type} · ${item.byte_size} B · ${EXPOSURE_LABELS[item.content_exposure] ?? item.content_exposure}`}
       highlighted={highlighted}
       onClick={(event) => onSelect(
         { kind: item.is_report ? "report" : "artifact", id: item.item_id },
