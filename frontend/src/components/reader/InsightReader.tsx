@@ -5,7 +5,7 @@ import { AGENT_LABELS } from "../../domain/readerExplanation";
 import { useFieldLabels } from "../../hooks/useFieldLabels";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
 import { GAP_GROUPS, readerGaps } from "./readerGaps";
-import { BASIS, compactAnchors, formatAmount, numericLabel, readableFact, readableMetadata, readableRendered, renderedAnchorPrefix } from "./readerNumbers";
+import { BASIS, compactAnchors, formatAmount, numericLabel, readableFact, readableMetadata, readableRendered } from "./readerNumbers";
 import { isRawFields, readableLocator, sourceLabel, sourceLimitations } from "./readerSources";
 import { cleanWebExcerpt } from "./webExcerpt";
 
@@ -110,7 +110,7 @@ export function InsightReader({record, role, explanation, presentation = "report
     return <button type="button" className="ir-cite" title={readableFact(evidence.text, fieldLabels)} onClick={event => openEvidence(item, label, ref, event.currentTarget)}>[{ref}]</button>;
   };
   const allItems = [...record.insights, ...record.focus_insights];
-  // Inline numeric bindings show "label value" plus a marker; the full saved fragment stays in its title and drawer.
+  // Inline numeric bindings show "value unit" plus a marker; the label and context stay in its title and drawer.
   const anchorOwners = new Map<string, SavedInsightDTO>();
   for (const item of [...(record.synthesis?.insight_ids.map(id => allItems.find(candidate => candidate.insight_id === id)) ?? []), ...allItems,
     ...record.reviews.flatMap(review => review.note ? [review.note] : []), ...record.responses.map(response => response.note)]) {
@@ -128,7 +128,7 @@ export function InsightReader({record, role, explanation, presentation = "report
     const anchor = anchorRefs.get(ref);
     if (!anchor) return null;
     const owner = item && item.numeric_ids.includes(anchor.anchor_id) ? item : anchorOwners.get(anchor.anchor_id);
-    const full = `${renderedAnchorPrefix(anchor)}${formatAmount(anchor.value, anchor.unit)}（${BASIS[anchor.basis]}）`;
+    const full = [`${numericLabel(anchor)} ${formatAmount(anchor.value, anchor.unit)}（${BASIS[anchor.basis]}）`, anchor.subject, ...readableMetadata(anchor.metadata)].join(" · ");
     return <button type="button" className="ir-num-mark" title={full} aria-label={`查看数值口径：${full}`}
       onClick={event => owner && openEvidence(owner, "查看数值依据", anchor.anchor_id, event.currentTarget)}>ⓘ</button>;
   };
