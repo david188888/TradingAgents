@@ -22,7 +22,11 @@ BODY_SOURCE = "cninfo.document_excerpt"
 OPERATING_SOURCE = "cninfo.operating_detail"
 NUMBER = r"-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?"
 ROW = re.compile(rf"^(.*?)\s+({NUMBER}(?:\s+{NUMBER}){{4,5}})\s*$")
-GROUPS = {"分行业": "industry", "分产品": "product", "分地区": "region", "分部": "segment"}
+GROUPS = {"分行业": "industry", "分产品": "product", "分产品或服务": "product", "分地区": "region",
+          "分业务": "business", "分部": "segment"}
+UNIT_SCALES = {"元": Decimal(1), "千元": Decimal(1000), "万元": Decimal(10000),
+               "百万元": Decimal(1000000), "亿元": Decimal(100000000)}
+LABEL = re.compile(r"[\u4e00-\u9fffA-Za-z（）()、\-]{1,30}")
 
 
 def pdf_url(row):
@@ -78,69 +82,100 @@ def _decimal(value):
     return result
 
 
+def _rounding(value, unit):
+    """Largest rounding error of one reported cell, in CNY."""
+    return Decimal(5).scaleb(-len(value.rstrip("%").partition(".")[2])-1)*unit
+
+
+def _covered(group_rows, field, total):
+    """Rows sum to the reported total within every cell's own rounding."""
+    value, error = total
+    error += sum(row["_rounding"][field] for row in group_rows)
+    return abs(sum(_decimal(row[field]) for row in group_rows) - value) <= error
+
+
 def operating_rows(pages, period):
     """Recognize two explicit statutory-report table headers, never all digits.
 
     Layout extraction preserves column positions. A row with a different column
     count invalidates that table; narrative numbers are never used as cells.
+    Classifications are kept apart: totals and gross-profit contributions are
+    only computed within one classification.
     """
     rows, composition, gaps = [], [], []
     kind = group = unit = None
     unit_label, header_text = None, ""
-    pending_name = ""
+    # A label-only line is either the name of the next unnamed numeric row or,
+    # directly after a row, the wrapped tail of that row's label.
+    pending, last, after_row = None, None, False
     totals = {}
     invalid = set()
+
+    def settle():
+        nonlocal pending
+        if pending and pending[2] and last is not None:
+            last["name"] += pending[0]
+            last["raw_row"] += "\n" + pending[1]
+        pending = None
+
     for page in pages:
         text = page["text"]
         compact = re.sub(r"\s", "", text)
         if "营业收入构成" in compact:
-            kind, group, unit = "composition", None, None
+            settle()
+            kind, group, unit, last = "composition", None, None, None
             header_text, unit_label = "", None
-        if "占公司营业收入或营业利润10%以上" in compact or "主营业务分行业" in compact:
-            # A page can contain both tables. Switch below at the actual header.
-            pass
         for raw in text.splitlines():
             line = raw.strip()
             tight = re.sub(r"\s", "", line)
+            if not tight:
+                continue
+            was_row, after_row = after_row, False
             if tight.startswith("四、") or tight.startswith("公司主营业务数据统计口径"):
+                settle()
                 kind = group = None
-            if tight.startswith("单位：") or tight.startswith("单位:"):
-                label = tight.split("：")[-1].split(":")[-1]
-                unit = {"元": Decimal(1), "万元": Decimal(10000)}.get(label)
-                unit_label = label
+            unit_match = re.match(r"单位[:：](亿元|百万元|千元|万元|元)?", tight)
+            if unit_match:
+                unit_label = unit_match[1]
+                unit = UNIT_SCALES.get(unit_label) if "人民币" in tight or "币种" not in tight else None
             if kind == "composition" and not group and any(key in tight for key in ("本报告期", "上年同期", "占营业收入比重")):
                 header_text = (header_text+"\n"+line).strip()[:500]
             if "营业成本" in tight and "毛利率" in tight and "营业收入" in tight:
-                kind, group = "profitability", None
+                settle()
+                kind, group, last = "profitability", None, None
                 header_text = line
-                pending_name = ""
-            if tight in GROUPS:
-                group, pending_name = GROUPS[tight], ""
+            if tight in GROUPS or re.fullmatch(r"分[\u4e00-\u9fff]{2,8}", tight):
+                # An unrecognized classification header ends the previous one;
+                # its rows are never filed under another dimension.
+                settle()
+                group, last = GROUPS.get(tight), None
                 continue
             if not kind:
                 continue
-            match = ROW.fullmatch(line)
+            # The leading space admits a numeric line whose label is printed above it.
+            match = ROW.fullmatch(" "+line)
             if not match:
                 if group and unit is not None and len(re.findall(r"\d[\d,]*\.\d+", line)) >= 2:
                     invalid.add(kind)
                     continue
-                # Some line-wrapped labels end after the numeric line.
-                if rows and tight == "产品" and rows[-1]["name"].endswith("汽车"):
-                    rows[-1]["name"] += "产品"
-                elif (group and re.fullmatch(r"[\u4e00-\u9fffA-Za-z（）()、\-]{1,30}", tight)
-                      and not any(word in tight for word in ("营业", "毛利", "同期", "单位", "增减", "深圳市", "年度报告"))):
-                    pending_name = tight
+                if (group and LABEL.fullmatch(tight)
+                        and not any(word in tight for word in ("营业", "毛利", "同期", "单位", "增减", "深圳市", "年度报告"))):
+                    pending = (pending[0]+tight, pending[1]+"\n"+line, pending[2]) if pending else (tight, line, was_row)
+                else:
+                    settle()
                 continue
             name, values_text = match.groups()
-            name = re.sub(r"\s", "", name) or pending_name
-            pending_name = ""
+            name, prefix = re.sub(r"\s", "", name), ""
+            if not name and pending:
+                name, prefix, pending = pending[0], pending[1]+"\n", None
+            settle()
             values = values_text.split()
             if unit is None or len(values) != (5 if kind == "composition" else 6):
                 invalid.add(kind)
                 continue
             if kind == "composition" and name == "营业收入合计":
-                totals["current"] = _decimal(values[0]) * unit
-                totals["previous"] = _decimal(values[2]) * unit
+                totals["revenue"] = (_decimal(values[0])*unit, _rounding(values[0], unit))
+                totals["prior_revenue"] = (_decimal(values[2])*unit, _rounding(values[2], unit))
                 continue
             if not group or not name:
                 continue
@@ -151,7 +186,7 @@ def operating_rows(pages, period):
                 if any(values[i].endswith("%") for i in (0, 2)):
                     invalid.add(kind)
                     continue
-                composition.append({"classification": group, "name": name,
+                last = {"classification": group, "name": name,
                     "revenue": str(_decimal(values[0])*unit),
                     "prior_revenue": str(_decimal(values[2])*unit),
                     "revenue_share_percent": str(_decimal(values[1])),
@@ -159,7 +194,9 @@ def operating_rows(pages, period):
                     "revenue_change_percent": str(_decimal(values[4])),
                     "report_period": period, "unit": "CNY", "page": page["page"],
                     "raw_unit": unit_label, "raw_header": header_text,
-                    "raw_row": line, "table": kind})
+                    "raw_row": prefix+line, "table": kind,
+                    "_rounding": {"revenue": _rounding(values[0], unit), "prior_revenue": _rounding(values[2], unit)}}
+                composition.append(last)
             else:
                 if any(v.endswith("%") for v in values[:2]) or not all(v.endswith("%") for v in values[2:]):
                     invalid.add(kind)
@@ -170,28 +207,55 @@ def operating_rows(pages, period):
                 if revenue <= 0 or cost < 0 or abs((revenue-cost)/revenue*100-margin) > tolerance:
                     invalid.add(kind)
                     continue
-                rows.append({"classification": group, "name": name,
+                last = {"classification": group, "name": name,
                     "revenue": str(revenue*unit), "cost": str(cost*unit),
                     "gross_margin_percent": str(margin),
+                    # Revenue minus cost of this row only; not a net profit contribution.
+                    "gross_profit": str((revenue-cost)*unit),
                     "revenue_change_percent": str(_decimal(values[3])),
                     "cost_change_percent": str(_decimal(values[4])),
                     # Preserve the reported glyph; do not reinterpret % as pp.
                     "margin_change_reported": values[5],
                     "report_period": period, "unit": "CNY", "page": page["page"],
                     "raw_unit": unit_label, "raw_header": header_text,
-                    "raw_row": line, "table": kind})
-    for category in {row["classification"] for row in composition}:
+                    "raw_row": prefix+line, "table": kind,
+                    "_rounding": {"revenue": _rounding(values[0], unit)}}
+                rows.append(last)
+            after_row = True
+    settle()
+    # The same table may be printed twice (e.g. a 10% product table and the
+    # industry/product/region table). Identical rows are one row; different
+    # values for one segment invalidate the table.
+    unique = {}
+    for row in rows:
+        key = (row["classification"], row["name"])
+        if key in unique and (unique[key]["revenue"], unique[key]["cost"]) != (row["revenue"], row["cost"]):
+            invalid.add("profitability")
+        unique.setdefault(key, row)
+    rows = list(unique.values())
+    for category in sorted({row["classification"] for row in composition}):
         group_rows = [row for row in composition if row["classification"] == category]
         if len({row["name"] for row in group_rows}) != len(group_rows):
             invalid.add("composition")
-        for field, total in (("revenue", totals.get("current")), ("prior_revenue", totals.get("previous"))):
-            if total is not None and abs(sum((_decimal(row[field]) for row in group_rows), Decimal(0))-total) > Decimal("0.02"):
+        for field in ("revenue", "prior_revenue"):
+            if field in totals and not _covered(group_rows, field, totals[field]):
                 # The table may intentionally omit minor segments. No guessed
                 # residual row or claim of complete classification coverage.
                 gaps.append("operating_classification_total_not_covered:"+category)
+    for category in sorted({row["classification"] for row in rows} if "profitability" not in invalid else ()):
+        group_rows = [row for row in rows if row["classification"] == category]
+        gross = sum((_decimal(row["gross_profit"]) for row in group_rows), Decimal(0))
+        # A contribution needs this classification alone to cover reported
+        # operating revenue; a 10%-threshold table usually does not.
+        if "composition" in invalid or "revenue" not in totals or gross <= 0 or not _covered(group_rows, "revenue", totals["revenue"]):
+            gaps.append("operating_gross_profit_contribution_unavailable:"+category)
+            continue
+        for row in group_rows:
+            row["gross_profit_share_percent"] = str((_decimal(row["gross_profit"])/gross*100).quantize(Decimal("0.0001")))
     for table in invalid:
         gaps.append("operating_table_unqualified:"+table)
-    output = [row for row in (*composition, *rows) if row["table"] not in invalid]
+    output = [{k: v for k, v in row.items() if k != "_rounding"}
+              for row in (*composition, *rows) if row["table"] not in invalid]
     if not output:
         gaps.append("operating_table_layout_not_admitted")
     return output, sorted(set(gaps))

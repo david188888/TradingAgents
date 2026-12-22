@@ -7,7 +7,12 @@ from zoneinfo import ZoneInfo
 
 from tradingagents.agents.schemas._evidence_checks import PeerQuoteV1
 from tradingagents.dataflows.china_specialty import get_a_share_cninfo_announcements
-from tradingagents.dataflows.disclosure_documents import BODY_SOURCE, MAX_PDF_BYTES, pdf_url
+from tradingagents.dataflows.disclosure_documents import (
+    BODY_SOURCE,
+    MAX_PDF_BYTES,
+    OPERATING_SOURCE,
+    pdf_url,
+)
 from tradingagents.dataflows.disclosure_documents_v2 import (
     NUMERIC_SOURCE,
     parse_document,
@@ -34,6 +39,7 @@ from tradingagents.dataflows.supplemental_valuation import (
 from tradingagents.execution.budget import BudgetExhausted
 from tradingagents.execution.config_identity import SemanticConfigError
 from tradingagents.research.evidence_freeze import CapabilityStatus, FrozenCapability
+from tradingagents.research.native_versions import OPERATING_SEGMENT_POLICY
 
 
 class MinimumEvidenceSources(ValuationSources):
@@ -146,6 +152,9 @@ class MinimumEvidenceSources(ValuationSources):
                     documents.append(document)
             if not selected:
                 gaps.append("document_no_admitted_candidate")
+        # Runs frozen before the segment policy keep their original source topology.
+        segments = getattr(self.request, "operating_segment_policy", None) == OPERATING_SEGMENT_POLICY
+        segment_gaps = []
         for doc in documents:
             metadata = {k: doc[k] for k in ("document_id", "title", "published", "ts_code", "url", "pdf_sha256",
                 "page_count", "parser_version", "report_period", "document_kind", "body_coverage")}
@@ -153,14 +162,20 @@ class MinimumEvidenceSources(ValuationSources):
                 self.evidence(inputs, "announcement_bodies", BODY_SOURCE, {**metadata, **excerpt}, published=doc["published"], public_url=doc["url"])
             for row in doc["numeric_rows"]:
                 self.evidence(inputs, "operating_detail", NUMERIC_SOURCE, {**metadata, "row": row}, published=doc["published"], public_url=doc["url"])
+            for row in doc["segment_rows"] if segments else ():
+                self.evidence(inputs, "operating_detail", OPERATING_SOURCE, {**metadata, "row": row}, published=doc["published"], public_url=doc["url"])
+            segment_gaps.extend(doc["segment_gaps"] if segments else ())
             gaps.extend(doc["gaps"])
         detail = {"selection_version": "official-documents-v2", "selected_ids": [r["Announcement ID"] for r in selected],
             "unselected_ids": sorted(r["Announcement ID"] for r in catalogue if r not in selected),
             "selected_unavailable_ids": [r["Announcement ID"] for r in selected if r["Announcement ID"] not in {d["document_id"] for d in documents}]}
         self._optional_cap(inputs, "announcement_bodies", [BODY_SOURCE] if any(d["excerpts"] for d in documents) else [],
             (*gaps, "document_selected_excerpts_only"), detail)
-        self._optional_cap(inputs, "operating_detail", [NUMERIC_SOURCE] if any(d["numeric_rows"] for d in documents) else [], gaps, detail)
-        inputs.evidence[:] = [{**e, "source_tier": "official"} if e["source_name"] in {BODY_SOURCE, NUMERIC_SOURCE} else e for e in inputs.evidence]
+        operating = [NUMERIC_SOURCE] if any(d["numeric_rows"] for d in documents) else []
+        if segments and any(d["segment_rows"] for d in documents):
+            operating.append(OPERATING_SOURCE)
+        self._optional_cap(inputs, "operating_detail", operating, (*gaps, *segment_gaps), detail)
+        inputs.evidence[:] = [{**e, "source_tier": "official"} if e["source_name"] in {BODY_SOURCE, NUMERIC_SOURCE, OPERATING_SOURCE} else e for e in inputs.evidence]
 
     def _forecasts(self, inputs, ts_code, identity):
         sources, gaps = [], ["sampled_institution_forecasts_not_complete_consensus"]

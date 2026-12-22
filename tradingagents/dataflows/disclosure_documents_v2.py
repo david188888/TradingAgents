@@ -9,7 +9,12 @@ from datetime import date
 from decimal import Decimal
 
 from tradingagents.agents.schemas._evidence_checks import OfficialNumericRowV1
-from tradingagents.dataflows.disclosure_documents import MAX_PDF_BYTES, MAX_PDF_PAGES, pdf_url
+from tradingagents.dataflows.disclosure_documents import (
+    MAX_PDF_BYTES,
+    MAX_PDF_PAGES,
+    operating_rows,
+    pdf_url,
+)
 from tradingagents.dataflows.native_qualification import NativeSourceUnavailable
 
 PARSER_VERSION = "official-pdf-v2"
@@ -282,6 +287,9 @@ def parse_pages(pages, row, *, ts_code, cutoff, issuer_name, pdf_sha256):
     if not any(len(p["text"].strip()) >= 40 for p in pages):
         raise NativeSourceUnavailable("document_text_unavailable")
     numeric, gaps = [], []
+    # Segment tables are returned separately; the collector admits them only
+    # under its frozen segment policy, so they never alter other rows or excerpts.
+    segments, segment_gaps = operating_rows(pages, period) if info and info["kind"] == "report" else ([], [])
     if period:
         if info["kind"] == "operating_notice":
             numeric = operating_notice_rows(pages, period)
@@ -306,7 +314,8 @@ def parse_pages(pages, row, *, ts_code, cutoff, issuer_name, pdf_sha256):
     return {"document_id": row["Announcement ID"], "title": row["Title"], "published": row["Published"],
         "ts_code": ts_code, "url": pdf_url(row), "pdf_sha256": pdf_sha256, "page_count": len(pages),
         "parser_version": PARSER_VERSION, "report_period": period, "document_kind": info["kind"] if info else "event",
-        "body_coverage": "partial", "excerpts": excerpts, "numeric_rows": numeric, "gaps": sorted(set(gaps))}
+        "body_coverage": "partial", "excerpts": excerpts, "numeric_rows": numeric, "gaps": sorted(set(gaps)),
+        "segment_rows": segments, "segment_gaps": segment_gaps}
 
 
 def parse_document(data, row, *, ts_code, cutoff, issuer_name=None, ensure_active=lambda: None):

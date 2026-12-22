@@ -313,7 +313,7 @@ def build_native_record(draft: FrozenEvidenceDraft, context: dict, *, mode: Mode
         if include_minimum:
             from tradingagents.research.minimum_evidence import NEW_SOURCES, source_record
         source = source_record(item, draft, payload) if include_minimum and item.source_name in NEW_SOURCES else _source_record(item, draft, payload)
-        if include_minimum and item.source_name in BODY_SOURCES and isinstance(payload, dict) and payload.get("report_period"):
+        if include_minimum and item.source_name in BODY_SOURCES | OPERATING_SOURCES and isinstance(payload, dict) and payload.get("report_period"):
             source = source.model_copy(update={"source_family_id": f"cninfo.disclosure:{payload['ts_code']}:{payload['report_period']}"})
         sources.append(source)
         payloads[source.evidence_id] = payload
@@ -416,8 +416,12 @@ def build_native_record(draft: FrozenEvidenceDraft, context: dict, *, mode: Mode
         elif source.source_name in OPERATING_SOURCES:
             row = payloads[source.evidence_id]["row"]
             numbers = "，".join(f"{key}={row[key]}" for key in ("revenue", "prior_revenue", "cost", "gross_margin_percent", "revenue_share_percent") if key in row)
+            computed = "".join(text for key, text in (
+                ("gross_profit", f"；代码计算毛利润（营业收入−营业成本）{row.get('gross_profit')} CNY"),
+                ("gross_profit_share_percent", f"，占同一{row['classification']}分类毛利润合计 {row.get('gross_profit_share_percent')}%，不是净利润贡献"),
+            ) if key in row)
             facts.append(_fact(source, "operating_quality", f"operating[{row['classification']}:{row['name']}].page[{row['page']}]",
-                f"公司经营披露：报告期 {row['report_period']}，{row['classification']} 分类“{row['name']}”，{numbers}；金额 CNY，百分比字段单位 %，原表见 PDF 第 {row['page']} 页。"))
+                f"公司经营披露：报告期 {row['report_period']}，{row['classification']} 分类“{row['name']}”，{numbers}{computed}；金额 CNY，百分比字段单位 %，原表见 PDF 第 {row['page']} 页。"))
         elif source.source_name == "cninfo.announcements":
             payload = payloads[source.evidence_id]
             title = payload.get("Title")

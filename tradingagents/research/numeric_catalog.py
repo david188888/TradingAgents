@@ -31,6 +31,7 @@ from tradingagents.research.minimum_evidence import (
     NUMERIC_SOURCE,
     qualify_payload,
 )
+from tradingagents.research.native_versions import OPERATING_SEGMENT_POLICY
 from tradingagents.research.source_families import (
     FINANCIAL_DETAIL_SOURCES,
     FINANCIAL_SOURCES,
@@ -222,6 +223,19 @@ def _operating(builder, source, payload):
             metadata={"report_period": row["report_period"], "classification": row["classification"],
                       "segment": row["name"], "page": row["page"], "raw_unit": row["raw_unit"]},
             lineage=_source_lineage(source, field=field, classification=row["classification"], segment=row["name"], page=row["page"]),
+            limitations=source.limitations)
+    # Segment arithmetic saved by the parser: one row's revenue minus cost, and
+    # its share of one classification's gross profit. Never a net contribution.
+    computed = {"gross_profit": ("毛利润（营业收入−营业成本）", "CNY"),
+                "gross_profit_share_percent": ("毛利润贡献占比（同一分类内，非净利润贡献）", "%")}
+    for field, (label, unit) in computed.items():
+        builder.add(definition="operating." + field, label=label, value=row.get(field), unit=unit,
+            facts=facts, sources=[source.evidence_id], basis="computed_statistic", subject=builder.record.ticker + " · " + row["name"],
+            metadata={"report_period": row["report_period"], "classification": row["classification"],
+                      "segment": row["name"], "page": row["page"], "raw_unit": row["raw_unit"]},
+            lineage={"kind": "calculation", "calculation_version": OPERATING_SEGMENT_POLICY,
+                     "input_sha256": source.content.content_sha256, "source_family_id": source.source_family_id or source.evidence_id,
+                     "source_selector": {"field": field, "classification": row["classification"], "segment": row["name"], "page": row["page"]}},
             limitations=source.limitations)
 
 
