@@ -1,5 +1,5 @@
 import { ROLE_LABELS_ZH } from "../../domain/roles";
-import { countLabel } from "../../domain/readerExplanation";
+import { countLabel, STATUS_LABELS } from "../../domain/readerExplanation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AuditArtifactSummaryDTO,
@@ -360,9 +360,9 @@ function AuditSection({
           className="audit-run-card"
           onClick={(event) => onSelect({ kind: "run", id: "run" }, event.currentTarget)}
         >
-          <span className="audit-card-index">RUN / {summary.run.status.toUpperCase()}</span>
+          <span className="audit-card-index">运行 · {STATUS_LABELS[summary.run.status] ?? "状态未记录"}</span>
           <strong>{summary.run.ticker}</strong>
-          <span>{summary.run.mode} · 公司研究</span>
+          <span>公司研究</span>
         </button>
         <div className="audit-count-grid">
           <Count label="角色" value={summary.counts.roles} />

@@ -21,9 +21,9 @@ export function AuditResearchOverview({ summary, process, response, loading, err
   const effective = record?.insights.filter(item => item.status === "accepted" && !superseded.has(item.insight_id)).length ?? 0;
   const historical = record?.insights.filter(item => item.status === "excluded" || superseded.has(item.insight_id)).length ?? 0;
   const pending = (record?.insights.length ?? 0) - effective - historical;
-  const unknowns: {claim_id: string; statement: string}[] = [];
   const missingPublication = response?.state === "unavailable" && ["not_published", "publication_failed"].includes(response.reason_code);
   const gapRows = record ? readerGaps(record.gaps, AGENT_LABELS) : [];
+  const dataGaps = gapRows.some(row => row.group === "data");
   // Until the record is read, no verdict on the saved report is shown.
   const reading = loading && !response;
   const resultTitle = record ? "已发布研究报告" : reading ? "正在核对研究结果…" : summary.counts.reports > 0 ? "已保存报告，当前研究正文未能核验" : missingPublication ? "本次未发布研究报告" : loading ? "正在核对研究结果…" : response ? "研究记录未通过读取核验" : "研究结果暂时无法核验";
@@ -44,15 +44,15 @@ export function AuditResearchOverview({ summary, process, response, loading, err
     </section>
     <section>
       <h4>资料缺口与使用限制</h4>
-      {process?.source_failures.length ? process.source_failures.map(code => <p key={code}>{SOURCE_FAILURES[code] ?? "部分资料未通过获取或来源检查，请结合报告的来源与未知项核对。"}</p>) : <p>{reading ? "正在读取资料缺口…" : record ? "未记录额外的来源获取失败；仍须核对下列研究未知项。" : "尚无已发布记录可供核对资料覆盖。未发布不代表没有资料，也不能据此认定资料充分。"}</p>}
+      {process?.source_failures.length ? process.source_failures.map(code => <p key={code}>{SOURCE_FAILURES[code] ?? "部分资料未通过获取或来源检查，请结合报告的来源与未知项核对。"}</p>) : <p>{reading ? "正在读取资料缺口…" : !record ? "尚无已发布记录可供核对资料覆盖。未发布不代表没有资料，也不能据此认定资料充分。"
+        : dataGaps ? "部分资料未获取或只部分可用，见下列限制。" : gapRows.length ? "未记录资料获取缺口；仍须核对下列流程限制。" : "未记录资料获取缺口或流程限制；这不能证明公司没有风险。"}</p>}
       {gapRows.slice(0, 3).map(row => <p key={row.text} title={row.codes.join("\n")}>{row.text}</p>)}
-      {unknowns.slice(0, 5).map(item => <p key={item.claim_id}>{item.statement}</p>)}
-      {unknowns.length > 5 || gapRows.length > 3 ? <p>其余未知项与限制请在完整研究记录中核对。</p> : null}
-      {record && !unknowns.length ? <p>记录未列出未知项；这不能证明公司没有风险。</p> : null}
+      {gapRows.length > 3 ? <p>其余 {gapRows.length - 3} 项限制请在完整研究记录中核对。</p> : null}
     </section>
     <section className="audit-research-stages">
       <h4>各环节留下了什么</h4>
-      {process?.roles.length ? process.roles.map(role => <article key={role.role_key}><strong>{AGENT_LABELS[role.role_key]}</strong><span>{STATUS_LABELS[role.status] ?? "状态未记录"}</span><p>{role.status === "not_reached" ? "后续未执行" : outputLabel(role.output_availability)}</p></article>) : <p>此运行没有可核验的研究环节记录。</p>}
+      {process?.roles.length ? process.roles.map(role => <article key={role.role_key}><strong>{AGENT_LABELS[role.role_key]}</strong><span>{STATUS_LABELS[role.status] ?? "状态未记录"}</span><p>{role.status === "not_reached" ? "后续未执行" : ["failed", "cancelled", "interrupted"].includes(role.status) ? "本环节未完成，未形成可采用的结果" : outputLabel(role.output_availability)}</p></article>)
+        : <p aria-busy={loading || undefined}>{loading ? "正在读取环节记录…" : "此运行没有可核验的研究环节记录。"}</p>}
       <p>回顾可用的研究正文和依据，请回到主面板中的“研究如何推进”。</p>
     </section>
   </div>;
