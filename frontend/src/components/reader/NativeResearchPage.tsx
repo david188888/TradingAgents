@@ -44,7 +44,7 @@ export function NativeResearchPage({ runId, ticker, status, state, response, loa
   </ResearchFlow>;
   return <section className="native-research-page" aria-label="证据研究" data-run={runId}>
     <header className="reader-surface-head">
-      <div><span className="eyebrow">公司证据研究</span><h2>{ticker}</h2><p className="nr-run-meta">{title} · 已保存内容可直接阅读</p></div>
+      <div><span className="eyebrow">公司证据研究</span><h2>{insightRecord?.company_basics?.company_name ? <>{insightRecord.company_basics.company_name} <span className="nr-ticker">{ticker}</span></> : ticker}</h2><p className="nr-run-meta">{title} · 已保存内容可直接阅读</p></div>
       <div className="nr-head-actions"><span className={`nr-run-status${completed ? " is-complete" : ""}`} data-stopped={failed || stopped}>{statusLabel}</span>
         {completed || failed || stopped ? <button type="button" onClick={onOpenAudit}>研究检查与审计 ↗</button> : null}</div>
     </header>

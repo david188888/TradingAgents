@@ -117,13 +117,22 @@ describe("RunHistory", () => {
   it("exposes separate accessible open and delete buttons", () => {
     const store = makeStore();
     mockStore.useWorkbenchSelection.mockReturnValue(store);
-    render(<RunHistory runs={FIXTURES} loading={false} error={null} onDeleteRun={vi.fn()} onClearHistory={vi.fn()} />);
+    const onOpenRun = vi.fn();
+    const onDeleteRun = vi.fn();
+    render(<RunHistory runs={FIXTURES} loading={false} error={null} onDeleteRun={onDeleteRun} onClearHistory={vi.fn()} onOpenRun={onOpenRun} />);
     const open = screen.getByRole("button", { name: "打开 AAPL 的研究记录" });
     const remove = screen.getByRole("button", { name: "删除 AAPL 的运行记录" });
     expect(open.tagName).toBe("BUTTON");
     expect(open.contains(remove)).toBe(false);
     fireEvent.click(open);
     expect(store.selectRun).toHaveBeenCalledWith("run-3");
+    expect(onOpenRun).toHaveBeenCalledWith("run-3");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(remove);
+    expect(confirm).toHaveBeenCalled();
+    expect(onDeleteRun).not.toHaveBeenCalled();
+    expect(store.selectRun).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
   });
 
   it("renders only the 3 most recent failed runs", () => {

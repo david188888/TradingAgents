@@ -3,7 +3,7 @@ import { ModelConfiguration } from "./ModelConfiguration";
 import { useState } from "react";
 import { BatchControls } from "./BatchControls";
 import { requestCompletionNotificationPermission } from "../../hooks/useCompletionNotifications";
-import { useConfig } from "../../hooks/useConfig";
+import { TICKER_REQUIRED, useConfig } from "../../hooks/useConfig";
 import { useWorkbenchSelection, useWorkbenchStream } from "../../state/WorkbenchStore";
 import { createRun, cancelRun } from "../../api/client";
 
@@ -19,6 +19,8 @@ export function Controls({ refreshHistory }: ControlsProps = {}): JSX.Element {
   const [apiError, setApiError] = useState<string | null>(null);
   const [starting, setStarting] = useState<boolean>(false);
   const [analysisMode, setAnalysisMode] = useState<"single" | "batch">("single");
+  // An untouched empty ticker is not an error while reading a saved run.
+  const [tickerTouched, setTickerTouched] = useState(false);
 
   const runActive =
     stream.status === "live" ||
@@ -84,7 +86,8 @@ export function Controls({ refreshHistory }: ControlsProps = {}): JSX.Element {
               id="ctrl-ticker"
               type="text"
               value={cfg.ticker}
-              onChange={(e) => cfg.setTicker(e.target.value)}
+              onChange={(e) => { setTickerTouched(true); cfg.setTicker(e.target.value); }}
+              onBlur={() => setTickerTouched(true)}
               placeholder="如 600803 / 002130"
             />
           </div>
@@ -100,7 +103,8 @@ export function Controls({ refreshHistory }: ControlsProps = {}): JSX.Element {
         </section>
       <ModelConfiguration cfg={cfg} prefix="ctrl" />
 
-      {cfg.validationError !== null && cfg.validationError !== cfg.configurationError && (
+      {cfg.validationError !== null && cfg.validationError !== cfg.configurationError
+        && (tickerTouched || cfg.validationError !== TICKER_REQUIRED) && (
         <div className="error-text" style={{ color: "var(--red)" }}>
           {cfg.validationError}
         </div>

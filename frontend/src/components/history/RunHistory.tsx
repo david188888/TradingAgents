@@ -51,6 +51,8 @@ export interface RunHistoryProps {
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
+  /** Called after the user opens a run from the list. */
+  onOpenRun?: (run_id: string) => void;
 }
 
 export function RunHistory({
@@ -63,6 +65,7 @@ export function RunHistory({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  onOpenRun,
 }: RunHistoryProps): JSX.Element {
   const { run_id, selectRun } = useWorkbenchSelection();
   const [showAllFailures, setShowAllFailures] = useState(false);
@@ -119,7 +122,7 @@ export function RunHistory({
           className="history-open"
           aria-label={`打开 ${run.ticker} 的研究记录`}
           aria-current={isActive ? "true" : undefined}
-          onClick={() => selectRun(run.run_id)}
+          onClick={() => { selectRun(run.run_id); onOpenRun?.(run.run_id); }}
         >
           <span className="history-top">
             <strong>{run.ticker}</strong>

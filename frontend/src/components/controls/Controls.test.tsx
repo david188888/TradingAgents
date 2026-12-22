@@ -202,6 +202,16 @@ describe("Controls", () => {
     );
   });
 
+  it("shows the empty ticker message only after the ticker input is touched", async () => {
+    mockClient.getConfig.mockResolvedValue(makeConfig());
+    render(<Controls />);
+    await waitForConfig();
+    expect(screen.queryByText("请输入股票代码")).toBeNull();
+    expect(screen.getByRole("button", { name: "开始分析" })).toBeDisabled();
+    fireEvent.blur(screen.getByLabelText("股票代码"));
+    expect(screen.getByText("请输入股票代码")).toBeInTheDocument();
+  });
+
   it("resets quick/deep to the new provider's first option on provider change", async () => {
     mockClient.getConfig.mockResolvedValue(makeConfig());
     render(<Controls />);
