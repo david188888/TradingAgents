@@ -187,6 +187,7 @@
 .ir-reasoning-section>h3 {margin:0 0 12px;font-size:15px;}.ir-reasoning-section h4 {font-size:12px;}
 .ir-longform>summary {display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;color:var(--qr-accent);font-size:12px;}
 .ir-longform>summary span {color:var(--qr-muted);font-size:10px;}.ir-longform>.prose {margin-top:18px;}
+.ir-cite {color:var(--qr-accent);font-size:.82em;text-decoration:none;white-space:nowrap;}.ir-cite:hover,.ir-cite:focus-visible {text-decoration:underline;text-underline-offset:3px;}
 .ir-reference-list {display:grid;margin-top:22px;}.ir-reference-list h4 {margin:0 0 8px;}
 .ir-reference-list a {display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;padding:10px 0;border-top:1px solid #efeee8;color:var(--text);font-size:12px;text-decoration:none;}
 .ir-reference-list a:hover {color:var(--qr-accent);}.ir-reference-list a span {color:var(--qr-accent);font:11px Georgia,serif;padding-top:3px;}

@@ -80,6 +80,11 @@ export function InsightReader({record, role, explanation, presentation = "report
     </section>;
   };
   const synthesis = record.synthesis;
+  const insightCitation = (ref: string) => {
+    const target = synthesis?.reference_ids[ref];
+    const item = target ? allItems.find(candidate => candidate.insight_id === target) : undefined;
+    return item ? <a className="ir-cite" href={`#${item.insight_id}`} title={`${item.rendered.claim}（${item.source_ids.length} 项来源）`}>[{ref}]</a> : null;
+  };
   const longReasoning = synthesis ? synthesis.reasoning.length > 1000 : false;
   const referencedInsights = synthesis?.insight_ids.map(id => record.insights.find(item => item.insight_id === id)).filter(Boolean) ?? [];
   return <article className={`qr-reader ir-${presentation}`} aria-label={presentation === "artifacts" ? `${ROLES[role ?? ""] ?? "专项"}阶段产物` : "Insight 研究报告"}>
@@ -87,15 +92,15 @@ export function InsightReader({record, role, explanation, presentation = "report
       {synthesis ? <>
         <header className={`ir-report-hero ir-stance-${synthesis.stance ?? "none"}`}>
           <div className="ir-report-label"><span>综合判断</span><strong className="ir-stance">{synthesis.stance === null ? "暂不评级" : STANCE[synthesis.stance]}</strong></div>
-          <SafeMarkdown content={synthesis.judgement} className="ir-judgement"/>
+          <SafeMarkdown content={synthesis.judgement} className="ir-judgement" citations={insightCitation}/>
           <footer><span>基于 {synthesis.insight_ids.length} 条可追溯 Insight · 资料截至 {record.analysis_date}</span></footer>
         </header>
         <nav className="ir-report-nav" aria-label="综合报告导航"><a href="#ir-reasoning">综合论证</a><a href="#ir-boundaries">研究边界</a><a href="#ir-specialists">专项 Insight</a></nav>
         <section className="ir-reasoning-section" id="ir-reasoning"><h3>判断依据</h3>
-          <details className="ir-longform" open={!longReasoning} data-longform><summary>{longReasoning ? "展开完整综合论证" : "综合论证"}{longReasoning ? <span>内容较长，默认收起</span> : null}</summary><SafeMarkdown content={synthesis.reasoning}/></details>
+          <details className="ir-longform" open={!longReasoning} data-longform><summary>{longReasoning ? "展开完整综合论证" : "综合论证"}{longReasoning ? <span>内容较长，默认收起</span> : null}</summary><SafeMarkdown content={synthesis.reasoning} citations={insightCitation}/></details>
           {referencedInsights.length ? <div className="ir-reference-list"><h4>本判断引用的观点</h4>{referencedInsights.map((item, index) => <a key={item!.insight_id} href={`#${item!.insight_id}`}><span>{String(index + 1).padStart(2, "0")}</span>{item!.rendered.claim}</a>)}</div> : null}
         </section>
-        <div className="ir-boundaries" id="ir-boundaries"><section><h3>研究限制</h3><SafeMarkdown content={synthesis.limitations}/></section><section><h3>后续核查</h3><SafeMarkdown content={synthesis.next_check}/></section></div>
+        <div className="ir-boundaries" id="ir-boundaries"><section><h3>研究限制</h3><SafeMarkdown content={synthesis.limitations} citations={insightCitation}/></section><section><h3>后续核查</h3><SafeMarkdown content={synthesis.next_check} citations={insightCitation}/></section></div>
       </> : <section className="ir-no-synthesis"><h3>暂未形成总体判断</h3><p>以下保留已保存的专项研究，不设置默认评级。</p></section>}
     </section> : null}
     {presentation === "report" && record.gaps.length ? <section className="ir-gaps" aria-label="资料与流程限制"><h3>资料与流程限制</h3><ul>{record.gaps.map((gap, index) => <li key={index}>{gapLabel(gap)}</li>)}</ul></section> : null}

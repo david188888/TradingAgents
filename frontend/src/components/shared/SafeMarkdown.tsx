@@ -10,6 +10,10 @@
  * the source string, so markdown stays parseable while embedded markup
  * stays inert. Anchor hrefs are restricted to http/https in the component
  * override without widening the sanitize schema.
+ *
+ * Optional citations: bracketed saved references such as `[I1]` or `[E12]`
+ * become internal `#cite-` links before parsing, and the caller decides how
+ * each resolvable reference renders. Unresolved references stay plain text.
  */
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -19,10 +23,18 @@ export interface SafeMarkdownProps {
   content: string;
   mode?: "prose" | "data";
   className?: string;
+  citations?: (ref: string) => React.ReactNode | null;
 }
 
-function Anchor(props: React.AnchorHTMLAttributes<HTMLAnchorElement>): JSX.Element {
-  const { href, children, ...rest } = props;
+const CITATION = /\[([IE]\d+)\](?!\()/g;
+
+function Anchor(props: React.AnchorHTMLAttributes<HTMLAnchorElement>
+  & { citations?: SafeMarkdownProps["citations"] }): JSX.Element {
+  const { href, children, citations, ...rest } = props;
+  if (href?.startsWith("#cite-") && citations) {
+    const ref = href.slice(6);
+    return <>{citations(ref) ?? `[${ref}]`}</>;
+  }
   if (!href || !/^https?:\/\//i.test(href)) {
     return <>{children}</>;
   }
@@ -42,6 +54,7 @@ export function SafeMarkdown({
   content,
   mode = "prose",
   className,
+  citations,
 }: SafeMarkdownProps): JSX.Element {
   if (mode === "data") {
     return (
@@ -57,10 +70,10 @@ export function SafeMarkdown({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeSanitize, defaultSchema]]}
         components={{
-          a: Anchor,
+          a: (props) => <Anchor {...props} citations={citations} />,
         }}
       >
-        {content}
+        {citations ? content.replace(CITATION, (_, ref: string) => `[${ref}](#cite-${ref})`) : content}
       </ReactMarkdown>
     </div>
   );

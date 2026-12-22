@@ -67,6 +67,21 @@ describe("Insight Reader", () => {
     expect(screen.getByText("核对后续现金流")).toBeVisible();
   });
 
+  it("links synthesis citations to the referenced Insight cards", () => {
+    const record = structuredClone(report);
+    record.synthesis = {judgement:"判断成立。[I1]",stance:"neutral",reasoning:"论证[I1][I9]",
+      limitations:"局限[I1]",next_check:"核查[I1]",insight_ids:["insight-a"],reference_ids:{I1:"insight-a"}};
+    render(<InsightReader record={record}/>);
+    const links = screen.getAllByRole("link", {name: "[I1]"});
+    expect(links).toHaveLength(4);
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "#insight-a");
+      expect(link).toHaveAttribute("title", "客户结构仍需核查（1 项来源）");
+    }
+    expect(screen.queryByRole("link", {name: "[I9]"})).toBeNull();
+    expect(screen.getByText(/\[I9\]/)).toBeInTheDocument();
+  });
+
   it("keeps superseded Insights out of the current reading flow", () => {
     const record = structuredClone(report);
     record.insights.push({...record.insights[0],insight_id:"insight-old",status:"excluded",
