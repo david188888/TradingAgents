@@ -4,6 +4,7 @@ import type { InsightReportDTO } from "../../api/contracts";
 import { InsightReader } from "./InsightReader";
 import { NativeResearchPage } from "./NativeResearchPage";
 import { formatAmount, readableFact } from "./readerNumbers";
+import { sourceLabel } from "./readerSources";
 
 vi.mock("../../hooks/useReportExplanation", () => ({ useReportExplanation: () => ({response: null, error: false}) }));
 vi.mock("../../hooks/useFieldLabels", () => ({ useFieldLabels: () => ({ "income.revenue": "营业收入" }) }));
@@ -207,6 +208,24 @@ describe("Insight Reader", () => {
     expect(saved.open).toBe(false);
     expect(saved.querySelector("pre")?.textContent).toBe(raw);
     expect(within(dialog).getByText("已去除网页导航与图片残留，非逐字原文")).toHaveAttribute("title", "web_residue_removed");
+  });
+
+  it("names structured sources in Chinese and keeps their raw fields collapsed", () => {
+    const record = structuredClone(report);
+    const raw = '{"body_coverage":"partial","document_id":"1225495716","row":{"revenue":"1551939924.08"}}';
+    const source = record.catalogs.operating_quality.sources[0];
+    record.catalogs.operating_quality.sources[0] = {...source, source_name: "cninfo.operating_detail", content: {...source.content!, kind: "source_fields", text: raw,
+      locator_label: `2026年半年度报告 · PDF 第 24 页 · 文档 1225495716 · SHA256 ${"a".repeat(64)}`}};
+    render(<InsightReader record={record}/>);
+    fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
+    const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
+    expect(within(dialog).getByText("巨潮定期报告经营明细")).toHaveAttribute("title", "cninfo.operating_detail");
+    expect(within(dialog).getByText("定位：2026年半年度报告 · PDF 第 24 页")).toBeInTheDocument();
+    const details = within(dialog).getByText("原始数据").closest("details")!;
+    expect(details.open).toBe(false);
+    expect(JSON.parse(details.querySelector("pre")!.textContent!)).toEqual(JSON.parse(raw));
+    expect(sourceLabel("web.xueqiu.com")).toBe("网页 · xueqiu.com");
+    expect(sourceLabel("cninfo.numeric_row.v2")).toBe("巨潮定期报告数值行");
   });
 
   it("keeps superseded Insights out of the current reading flow", () => {

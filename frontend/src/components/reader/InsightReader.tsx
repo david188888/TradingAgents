@@ -5,6 +5,7 @@ import { useFieldLabels } from "../../hooks/useFieldLabels";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
 import { GAP_GROUPS, readerGaps } from "./readerGaps";
 import { BASIS, formatAmount, readableFact, readableMetadata } from "./readerNumbers";
+import { isRawFields, readableLocator, sourceLabel } from "./readerSources";
 import { cleanWebExcerpt } from "./webExcerpt";
 
 const ROLES: Record<string, string> = { operating_quality: "经营研究", event_context: "事件研究", market_context: "市场研究", focus_response: "关注点回应" };
@@ -18,12 +19,15 @@ const STANCE = { favorable: "有利", neutral: "中性", unfavorable: "不利" }
 const SOURCE_LIMITATIONS: Record<string, string> = { web_residue_removed: "已去除网页导航与图片残留，非逐字原文" };
 
 function Source({source}: {source: SourceEvidenceV1DTO}) {
-  const raw = source.content?.text ?? "";
+  const content = source.content;
+  const raw = content?.text ?? "";
+  const fields = content ? isRawFields(content.kind, raw) : false;
   const shown = source.evidence_id.startsWith("web.") ? cleanWebExcerpt(raw) : raw;
   return <section className="ir-source">
-    <h5>{source.source_name}</h5>
-    {source.content ? <><p>定位：{source.content.locator_label}</p><pre>{shown}</pre>
-      {shown !== raw ? <details><summary>查看保存原文</summary><pre>{raw}</pre></details> : null}</> : <p>未保存支持片段。</p>}
+    <h5 title={source.source_name}>{sourceLabel(source.source_name)}</h5>
+    {content ? <><p title={content.locator_label}>定位：{readableLocator(content.locator_label)}</p>
+      {fields ? <details><summary>原始数据</summary><pre>{JSON.stringify(JSON.parse(raw), null, 2)}</pre></details> : <><pre>{shown}</pre>
+        {shown !== raw ? <details><summary>查看保存原文</summary><pre>{raw}</pre></details> : null}</>}</> : <p>未保存支持片段。</p>}
     {source.public_url && /^https?:\/\//i.test(source.public_url) ? <a href={source.public_url} target="_blank" rel="noreferrer">打开公开来源 ↗</a> : null}
     <p className="qr-meta">资料可用时间：{source.usable_as_of ?? "未记录"}</p>
     {source.limitations.map((text, index) => <p key={index} title={text}>{SOURCE_LIMITATIONS[text] ?? text}</p>)}
