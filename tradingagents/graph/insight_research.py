@@ -1119,8 +1119,9 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
             try:
                 value = SynthesisProposal.model_validate(raw)
                 aliases = set(targets)
-                value = value.model_copy(update={field: normalize_insight_references(getattr(value, field), aliases)
-                    for field in SYNTHESIS_TEXT})
+                # Models may return "[I1]" in insight_refs; brackets are notation, not part of the alias.
+                value = value.model_copy(update={'insight_refs': tuple(ref.strip().strip('[]') for ref in value.insight_refs),
+                    **{field: normalize_insight_references(getattr(value, field), aliases) for field in SYNTHESIS_TEXT}})
                 checked = check_synthesis(value)
                 dropped = ()
                 if checked.status != 'accepted' and drop_unknown and 'reference_unknown' in checked.issues:
