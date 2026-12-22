@@ -1,5 +1,6 @@
 import type { InsightReportDTO, SourceEvidenceV1DTO, ReportExplanationDTO, SavedInsightDTO } from "../../api/contracts";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
+import { GAP_GROUPS, readerGaps } from "./readerGaps";
 
 const ROLES: Record<string, string> = { operating_quality: "经营研究", event_context: "事件研究", market_context: "市场研究", focus_response: "关注点回应" };
 const ROLE_ORDER = ["operating_quality", "event_context", "market_context", "focus_response"];
@@ -7,18 +8,6 @@ const STATUS = { accepted: "可追溯研究观点", pending: "待验证", exclud
 const REVIEW = { challenged: "提出质疑", no_counterevidence: "本次审阅范围内未发现有效反证", unreviewed: "尚未审阅", failed: "审阅失败", verified: "决策核验通过" };
 const ACTION = { maintain: "维持", revise: "修订", withdraw: "撤回", uncertain: "尚不能回答" };
 const STANCE = { favorable: "有利", neutral: "中性", unfavorable: "不利" };
-
-function gapLabel(value: string): string {
-  if (value === "unreviewed_insights") return "部分观点尚未完成审阅。";
-  if (value === "synthesis_unavailable") return "综合判断未通过生成或引用核验，合格专项观点仍保留。";
-  for (const [role, label] of Object.entries(ROLES)) {
-    if (value === `${role}_partial`) return `${label}部分输出未形成可采纳观点。`;
-    if (value === `response_${role}_unresolved`) return `${label}仍有未解决的质疑。`;
-  }
-  if (value === "focus_unavailable") return "关注问题尚未形成有效回应，基础研究保留。";
-  if (value.startsWith("search_")) return "定向补搜未完全补齐资料，请核查观点局限。";
-  return value.startsWith("search_gap:") ? "资料搜索仍有未补齐事项。" : `资料限制：${value}`;
-}
 
 function Source({source}: {source: SourceEvidenceV1DTO}) {
   return <section className="ir-source">
@@ -80,6 +69,7 @@ export function InsightReader({record, role, explanation, presentation = "report
     </section>;
   };
   const synthesis = record.synthesis;
+  const gapRows = presentation === "report" ? readerGaps(record.gaps, ROLES) : [];
   const insightCitation = (ref: string) => {
     const target = synthesis?.reference_ids[ref];
     const item = target ? allItems.find(candidate => candidate.insight_id === target) : undefined;
@@ -103,7 +93,16 @@ export function InsightReader({record, role, explanation, presentation = "report
         <div className="ir-boundaries" id="ir-boundaries"><section><h3>研究限制</h3><SafeMarkdown content={synthesis.limitations} citations={insightCitation}/></section><section><h3>后续核查</h3><SafeMarkdown content={synthesis.next_check} citations={insightCitation}/></section></div>
       </> : <section className="ir-no-synthesis"><h3>暂未形成总体判断</h3><p>以下保留已保存的专项研究，不设置默认评级。</p></section>}
     </section> : null}
-    {presentation === "report" && record.gaps.length ? <section className="ir-gaps" aria-label="资料与流程限制"><h3>资料与流程限制</h3><ul>{record.gaps.map((gap, index) => <li key={index}>{gapLabel(gap)}</li>)}</ul></section> : null}
+    {presentation === "report" && gapRows.length ? <section className="ir-gaps" aria-label="资料与流程限制"><h3>资料与流程限制</h3>
+      {GAP_GROUPS.map(([group, label]) => {
+        const rows = gapRows.filter(row => row.group === group);
+        if (!rows.length) return null;
+        const list = <ul>{rows.map(row => <li key={row.text} title={row.codes.join("\n")}>{row.urls.length ? <details><summary>{row.text}</summary><ul className="ir-gap-urls">{row.urls.map(url => <li key={url}>{/^https?:\/\//i.test(url) ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : url}</li>)}</ul></details> : row.text}</li>)}</ul>;
+        return group === "technical"
+          ? <details key={group} className="ir-gap-group"><summary>{label}（{rows.length}）</summary>{list}</details>
+          : <div key={group} className="ir-gap-group"><h4>{label}</h4>{list}</div>;
+      })}
+    </section> : null}
     {presentation === "report" && record.company_basics && (!role || role === "evidence") ? <details className="ir-company"><summary><span>公司基础资料</span><strong>{record.company_basics.company_name}</strong></summary>
       {[...record.company_basics.introduction, ...record.company_basics.fundamentals, ...record.company_basics.quantitative].map(field => <details key={field.claim_id}><summary>{field.label}</summary><p>{facts.get(field.claim_id)?.text}</p>{facts.get(field.claim_id)?.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : null; })}</details>)}
     </details> : null}

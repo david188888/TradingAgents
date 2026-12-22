@@ -82,6 +82,39 @@ describe("Insight Reader", () => {
     expect(screen.getByText(/\[I9\]/)).toBeInTheDocument();
   });
 
+  it("groups saved limitations, hides qualified coverage and counts per-URL rejections", () => {
+    const record = structuredClone(report);
+    record.gaps = ["unreviewed_insights", "global_coverage:fundamentals:qualified", "global_coverage:announcement_bodies:partial",
+      "global_gap:announcement_bodies:document_selected_excerpts_only", "global_gap:company_profile:profile_field_missing:industry",
+      "global_coverage:company_profile:partial", "global_gap:dated_forecasts:forecast_source_no_admitted_rows:ths",
+      "capability_role_limit:event_context", "capability_role_limit:event_context",
+      "original_body_missing:https://a.example/1", "original_body_missing:https://b.example/2",
+      "publication_unverified_or_after_cutoff:https://c.example/3", "brand_new_code:x"];
+    const {container} = render(<InsightReader record={record}/>);
+    const section = container.querySelector(".ir-gaps")!;
+    expect(section).not.toHaveTextContent("财务报表");
+    expect(section).not.toHaveTextContent(/qualified|global_|original_body_missing|capability_role_limit/);
+    expect(screen.getByRole("heading", {name: "影响结论"})).toBeInTheDocument();
+    expect(screen.getByText("部分观点尚未完成审阅。")).toBeInTheDocument();
+    expect(screen.getByRole("heading", {name: "资料不全"})).toBeInTheDocument();
+    expect(screen.getByText("公告正文：部分可用。公告正文只保存了选定页摘录，不是全文。")).toBeInTheDocument();
+    expect(screen.getByText("公司简介：部分可用。缺少所属行业。")).toBeInTheDocument();
+    expect(screen.getByText("机构预测：同花顺没有合格的预测记录。")).toBeInTheDocument();
+    expect(screen.getByText("技术细节（4）")).toBeInTheDocument();
+    expect(screen.getAllByText("事件研究的结构化数据补充请求超过每个专项的次数上限，其余请求未执行。")).toHaveLength(1);
+    expect(screen.getByText("2 个联网结果未取得原文正文，未采用。")).toBeInTheDocument();
+    expect(screen.getByRole("link", {name: "https://b.example/2"})).toBeInTheDocument();
+    expect(screen.getByText("1 个联网结果发布时间无法确认或晚于资料截止日，未采用。")).toBeInTheDocument();
+    expect(screen.getByText("其他资料或流程限制。")).toHaveAttribute("title", "brand_new_code:x");
+  });
+
+  it("omits the limitation section when every saved coverage item is qualified", () => {
+    const record = structuredClone(report);
+    record.gaps = ["global_coverage:fundamentals:qualified", "global_coverage:price_history:qualified"];
+    const {container} = render(<InsightReader record={record}/>);
+    expect(container.querySelector(".ir-gaps")).toBeNull();
+  });
+
   it("keeps superseded Insights out of the current reading flow", () => {
     const record = structuredClone(report);
     record.insights.push({...record.insights[0],insight_id:"insight-old",status:"excluded",
