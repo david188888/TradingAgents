@@ -35,6 +35,7 @@ export function WorkbenchLayout(): JSX.Element {
     <div className={`layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
       <aside className="sidebar" hidden={sidebarCollapsed}><Controls refreshHistory={history.refresh}/>
         <RunHistory {...history} onLoadMore={() => void history.loadMore()} clearing={clearing}
+          onOpenRun={() => setSidebarCollapsed(true)}
           onDeleteRun={id => { void history.removeRun(id).then(removed => { if (removed && id === run_id) selectRun(null); }); }}
           onClearHistory={() => { setClearing(true); void history.clearAll().then(result => { if (result?.removed) selectRun(null); }).finally(() => setClearing(false)); }}/>
       </aside>

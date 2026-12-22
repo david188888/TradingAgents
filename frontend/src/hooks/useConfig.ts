@@ -4,6 +4,8 @@ import type { ConfigResponseDTO, ModelOptionDTO, RunCreateRequestDTO, StageModel
 import { getConfig } from "../api/client";
 import { useChatGPT } from "./useChatGPT";
 
+export const TICKER_REQUIRED = "请输入股票代码";
+
 export type UseConfigResult = ReturnType<typeof useConfig>;
 
 /** Web stage overrides; an unset row inherits the two-tier models above. */
@@ -138,7 +140,7 @@ export function useConfig() {
     : support?.supported !== true ? support?.reason ?? "此服务不支持新建证据研究"
     : Array.from(research_question.trim()).length > 400 ? "补充关注点最多 400 个字符"
     : configurationError;
-  const validationError = commonError ?? (!ticker.trim() ? "请输入股票代码" : null);
+  const validationError = commonError ?? (!ticker.trim() ? TICKER_REQUIRED : null);
   function nativeRequest(value: string): RunCreateRequestDTO | null {
     if (commonError !== null || !value.trim()) return null;
     return { ticker: value.trim(), research_profile: "evidence_v1",

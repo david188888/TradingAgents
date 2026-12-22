@@ -193,5 +193,15 @@ describe("Insight Reader", () => {
       onOpenAudit={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} onResume={vi.fn()} onNewResearch={vi.fn()}/>);
     expect(screen.getByText("客户结构仍需核查")).toBeTruthy();
     expect(screen.queryByText(/没有合格的已发布研究记录/)).toBeNull();
+    expect(screen.getByRole("heading", {level: 2, name: "002130.SZ"})).toBeInTheDocument();
+  });
+
+  it("titles the report with the saved company name and code", () => {
+    const record = {...structuredClone(report), company_basics: {schema_version: "company-basics-v1" as const, company_name: "沃尔核材",
+      introduction: [], fundamentals: [], quantitative: [], gaps: []}};
+    render(<NativeResearchPage runId="run-a" ticker={report.ticker} status="completed" state={null}
+      response={{ state: "insight_ready", schema_version: 1, run_id: "run-a", record }} loading={false} error={false}
+      onOpenAudit={vi.fn()} onCancel={vi.fn()} onRetry={vi.fn()} onResume={vi.fn()} onNewResearch={vi.fn()}/>);
+    expect(screen.getByRole("heading", {level: 2, name: "沃尔核材 002130.SZ"})).toBeInTheDocument();
   });
 });
