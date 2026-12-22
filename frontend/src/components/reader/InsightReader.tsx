@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { InsightReportDTO, SourceEvidenceV1DTO, ReportExplanationDTO, SavedInsightDTO } from "../../api/contracts";
+import { AGENT_LABELS } from "../../domain/readerExplanation";
 import { useFieldLabels } from "../../hooks/useFieldLabels";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
 import { GAP_GROUPS, readerGaps } from "./readerGaps";
@@ -8,7 +9,8 @@ import { BASIS, formatAmount, readableFact, readableMetadata, readableRendered }
 import { isRawFields, readableLocator, sourceLabel, sourceLimitations } from "./readerSources";
 import { cleanWebExcerpt } from "./webExcerpt";
 
-const ROLES: Record<string, string> = { operating_quality: "经营研究", event_context: "事件研究", market_context: "市场研究", focus_response: "关注点回应" };
+const ROLES: Record<string, string> = { operating_quality: AGENT_LABELS.operating_quality, event_context: AGENT_LABELS.event_context,
+  market_context: AGENT_LABELS.market_context, focus_response: AGENT_LABELS.focus_response };
 const ROLE_ORDER = ["operating_quality", "event_context", "market_context", "focus_response"];
 const STATUS = { accepted: "可追溯研究观点", pending: "待验证", excluded: "已撤回或修订" };
 const REVIEW = { challenged: "提出质疑", no_counterevidence: "本次审阅范围内未发现有效反证", unreviewed: "尚未审阅", failed: "审阅失败", verified: "决策核验通过" };

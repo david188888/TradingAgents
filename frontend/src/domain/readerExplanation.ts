@@ -1,5 +1,6 @@
 import type { AgentKey, ObservedCountDTO, OutputAvailability } from "../api/contracts";
-export const AGENT_LABELS: Record<AgentKey, string> = { evidence: "证据冻结", operating_quality: "经营研究", event_context: "事件研究", market_context: "市场研究", jev_verify: "决策核验", challenge: "独立挑战", synthesis: "研究综合", code_checks: "代码核查与发布", response_operating_quality: "经营与估值回应", response_event_context: "事件回应", response_market_context: "市场回应", focus_response: "关注点回应" };
+/** Single source of research role labels for the reader, audit center and roles map. */
+export const AGENT_LABELS: Record<AgentKey, string> = { evidence: "证据冻结", operating_quality: "经营研究", event_context: "事件研究", market_context: "估值与市场", jev_verify: "决策核验", challenge: "独立挑战", synthesis: "研究综合", code_checks: "代码核查与发布", response_operating_quality: "经营与估值回应", response_event_context: "事件回应", response_market_context: "估值与市场回应", focus_response: "关注点回应" };
 export const STATUS_LABELS: Record<string, string> = { pending: "等待", running: "执行中", completed: "已完成", failed: "失败", cancelled: "已取消", interrupted: "已中断", skipped: "已跳过", not_reached: "未到达", not_recorded: "未记录", not_applicable: "代码工作" };
 export function isTerminalRun(status: string): boolean {
   return ["completed", "failed", "cancelled", "interrupted"].includes(status);

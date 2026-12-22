@@ -239,13 +239,33 @@ describe("AuditCenter", () => {
   });
 
   it("keeps a published partial report's limitations visible", () => {
-    const record: InsightReportDTO = {schema_version:"insight-research-v1",construction:"native",run_id:summary.run_id,ticker:"000338.SZ",mode:"company_research",analysis_date:"2026-08-11",catalogs:{},insights:[],reviews:[],responses:[],synthesis:null,gaps:["经营研究缺少合格输出。", "应收账款回款仍待核查。"],stages:{},focus_question:null,focus_insights:[],superseded_ids:[],search_requests:{}};
+    const record: InsightReportDTO = {schema_version:"insight-research-v1",construction:"native",run_id:summary.run_id,ticker:"000338.SZ",mode:"company_research",analysis_date:"2026-08-11",catalogs:{},insights:[],reviews:[],responses:[],synthesis:null,gaps:["operating_quality_partial", "global_coverage:operating_detail:partial", "global_gap:operating_detail:document_selected_excerpts_only"],stages:{},focus_question:null,focus_insights:[],superseded_ids:[],search_requests:{}};
     mockedResearch.mockReturnValue({process:null,record:{state:"insight_ready",schema_version:1,run_id:summary.run_id,record},loading:false,error:false,retry});
     render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
     expect(screen.getByText("已发布研究报告")).toBeInTheDocument();
     expect(screen.getByText(/技术记录完整不代表研究判断可靠/)).toBeInTheDocument();
-    expect(screen.getByText("经营研究缺少合格输出。")).toBeInTheDocument();
-    expect(screen.getByText("应收账款回款仍待核查。")).toBeInTheDocument();
+    expect(screen.getByText("经营研究部分输出未形成可采纳观点。")).toHaveAttribute("title", "operating_quality_partial");
+    expect(screen.getByText("官方经营与财务明细：部分可用。公告正文只保存了选定页摘录，不是全文。")).toBeInTheDocument();
+    expect(screen.queryByText(/global_coverage/)).toBeNull();
+  });
+
+  it("names technical stages with the shared Chinese role labels", () => {
+    mockedSummary.mockReturnValue({summary:{...summary,stage_navigation:[
+      {...summary.stage_navigation[0], stage_id:"native.market_context", label:"Market context", status:"skipped"},
+      {...summary.stage_navigation[0], stage_id:"native.evidence", label:"Evidence freeze"}]},loading:false,refreshing:false,error:null,refresh});
+    render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /技术排查/ }));
+    expect(screen.getByText("估值与市场")).toBeInTheDocument();
+    expect(screen.getByText("证据冻结")).toBeInTheDocument();
+    expect(screen.getByText("已跳过")).toBeInTheDocument();
+    expect(screen.queryByText(/Market context|Evidence freeze|skipped/)).toBeNull();
+  });
+
+  it("shows a neutral state while the research record is still loading", () => {
+    mockedResearch.mockReturnValue({process:null,record:null,loading:true,error:false,retry});
+    render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
+    expect(screen.getByText("正在核对研究结果…")).toBeInTheDocument();
+    expect(screen.queryByText(/未能核验/)).toBeNull();
   });
 
   it("counts effective insights separately from revised history", () => {

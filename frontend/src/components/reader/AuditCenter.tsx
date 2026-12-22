@@ -78,6 +78,7 @@ function statusLabel(value: string): string {
     cancelled: "已取消",
     interrupted: "已中断",
     running: "执行中",
+    skipped: "已跳过",
     not_started: "未开始",
     not_reached: "未执行",
     unknown: "未记录",
@@ -379,7 +380,7 @@ function AuditSection({
               data-highlighted={context?.stageId === stage.stage_id ? "true" : undefined}
             >
               <span>{String(index + 1).padStart(2, "0")}</span>
-              <div><strong>{stage.label}</strong><small>{statusLabel(stage.availability)}</small></div>
+              <div><strong>{ROLE_LABELS_ZH[stage.stage_id] ?? stage.label}</strong><small>{statusLabel(stage.availability)}</small></div>
               <em>{statusLabel(stage.status)}</em>
             </article>
           ))}

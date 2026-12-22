@@ -1,5 +1,6 @@
 import type { AuditSummaryDTO, ReaderProcessDTO, ResearchRecordResponseDTO } from "../../api/contracts";
 import { AGENT_LABELS, outputLabel, STATUS_LABELS } from "../../domain/readerExplanation";
+import { readerGaps } from "./readerGaps";
 
 const SOURCE_FAILURES: Record<string, string> = {
   document_parser_not_installed: "公告已取得，但本机缺少正文解析工具。",
@@ -22,12 +23,15 @@ export function AuditResearchOverview({ summary, process, response, loading, err
   const pending = (record?.insights.length ?? 0) - effective - historical;
   const unknowns: {claim_id: string; statement: string}[] = [];
   const missingPublication = response?.state === "unavailable" && ["not_published", "publication_failed"].includes(response.reason_code);
-  const resultTitle = record ? "已发布研究报告" : summary.counts.reports > 0 ? "已保存报告，当前研究正文未能核验" : missingPublication ? "本次未发布研究报告" : loading ? "正在核对研究结果…" : response ? "研究记录未通过读取核验" : "研究结果暂时无法核验";
+  const gapRows = record ? readerGaps(record.gaps, AGENT_LABELS) : [];
+  // Until the record is read, no verdict on the saved report is shown.
+  const reading = loading && !response;
+  const resultTitle = record ? "已发布研究报告" : reading ? "正在核对研究结果…" : summary.counts.reports > 0 ? "已保存报告，当前研究正文未能核验" : missingPublication ? "本次未发布研究报告" : loading ? "正在核对研究结果…" : response ? "研究记录未通过读取核验" : "研究结果暂时无法核验";
   return <div className="audit-research-overview">
     <section className="audit-research-result">
       <span className="eyebrow">{summary.run.ticker} · 研究检查</span>
       <h4>{resultTitle}</h4>
-      <p>{hasReport ? "请回到报告核对依据与限制；技术记录完整不代表研究判断可靠。" : missingPublication ? "当前没有可供判断这家公司的最终结论。已保存的过程记录不等于已通过核验的研究成果。" : "当前无法核验研究正文是否可用，请重新读取研究检查。不能把读取失败解释成没有报告。"}</p>
+      <p>{hasReport ? "请回到报告核对依据与限制；技术记录完整不代表研究判断可靠。" : reading ? "正在读取研究记录。" : missingPublication ? "当前没有可供判断这家公司的最终结论。已保存的过程记录不等于已通过核验的研究成果。" : "当前无法核验研究正文是否可用，请重新读取研究检查。不能把读取失败解释成没有报告。"}</p>
       {record ? <p>已发布记录包含 {effective} 项有效观点{historical ? `（另有 ${historical} 项已修订或撤回的历史版本）` : ""}{pending ? `、${pending} 项待验证观点` : ""}、{record.reviews.length} 条审阅；数量不代表覆盖充分。</p> : null}
     </section>
     {error ? <p role="status">部分研究检查暂时无法读取。<button onClick={onRetry}>重新读取研究检查</button></p> : null}
@@ -40,10 +44,10 @@ export function AuditResearchOverview({ summary, process, response, loading, err
     </section>
     <section>
       <h4>资料缺口与使用限制</h4>
-      {process?.source_failures.length ? process.source_failures.map(code => <p key={code}>{SOURCE_FAILURES[code] ?? "部分资料未通过获取或来源检查，请结合报告的来源与未知项核对。"}</p>) : <p>{record ? "未记录额外的来源获取失败；仍须核对下列研究未知项。" : "尚无已发布记录可供核对资料覆盖。未发布不代表没有资料，也不能据此认定资料充分。"}</p>}
-      {record?.gaps.slice(0, 3).map((item, index) => <p key={index}>{item}</p>)}
+      {process?.source_failures.length ? process.source_failures.map(code => <p key={code}>{SOURCE_FAILURES[code] ?? "部分资料未通过获取或来源检查，请结合报告的来源与未知项核对。"}</p>) : <p>{reading ? "正在读取资料缺口…" : record ? "未记录额外的来源获取失败；仍须核对下列研究未知项。" : "尚无已发布记录可供核对资料覆盖。未发布不代表没有资料，也不能据此认定资料充分。"}</p>}
+      {gapRows.slice(0, 3).map(row => <p key={row.text} title={row.codes.join("\n")}>{row.text}</p>)}
       {unknowns.slice(0, 5).map(item => <p key={item.claim_id}>{item.statement}</p>)}
-      {unknowns.length > 5 || (record?.gaps.length ?? 0) > 3 ? <p>其余未知项与限制请在完整研究记录中核对。</p> : null}
+      {unknowns.length > 5 || gapRows.length > 3 ? <p>其余未知项与限制请在完整研究记录中核对。</p> : null}
       {record && !unknowns.length ? <p>记录未列出未知项；这不能证明公司没有风险。</p> : null}
     </section>
     <section className="audit-research-stages">

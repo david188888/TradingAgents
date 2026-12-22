@@ -90,6 +90,13 @@ def insight_agent(ctx, role):
 def insight_process(ctx):
     from tradingagents.web.reader_process_projection import ROLE_INFO, native_counts
     roles, failures = [], []
+    terminal = ctx.snapshot.status in {'completed', 'failed', 'cancelled', 'interrupted'}
+
+    def default_status(role):
+        # Code checks emit no stage event; a published record proves they passed.
+        if role != 'code_checks':
+            return 'pending'
+        return 'completed' if ctx.record is not None else 'not_reached' if terminal else 'pending'
     statuses = {e.actor_id: e.payload.get('new_status') for e in ctx.events if e.type == 'role.status_changed'}
     for role in ROLE_INFO:
         if role == 'jev_verify' and not (ctx.checkpoint.get('identity', {}).get('jev_verification_enabled')
@@ -102,7 +109,7 @@ def insight_process(ctx):
         roles.append(ReaderRole(role_key=role, actor_id='native.' + role, label=ROLE_INFO[role][0],
             origin=output.origin, purpose='核查保存的引用、数值与有效版本。' if output.origin == 'code'
                 else ROLE_INFO[role][1] if role == 'jev_verify' else '提出研究观点、质疑或综合判断，明确证据与局限。',
-            status=statuses.get('native.' + role, ctx.checkpoint.get('insight.stages', {}).get(role, 'pending')),
+            status=statuses.get('native.' + role, ctx.checkpoint.get('insight.stages', {}).get(role, default_status(role))),
             output_availability=output.availability, reason_code=output.reason_code,
             output_sequence=ctx.sequence if output.insight_record is not None else None,
             main_budget=counts.main_budget, sdk_main=counts.sdk_main, sdk_repair=counts.sdk_repair,
