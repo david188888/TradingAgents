@@ -194,7 +194,8 @@ describe("Insight Reader", () => {
     const record = structuredClone(report);
     const raw = "公司公布年度报告。![](//i.sso.sina.com.cn/x.png)[证券之星](javascript:;)";
     const source = record.catalogs.operating_quality.sources[0];
-    record.catalogs.operating_quality.sources[0] = {...source, evidence_id: "web.a", content: {...source.content!, text: raw}};
+    record.catalogs.operating_quality.sources[0] = {...source, evidence_id: "web.a", content: {...source.content!, text: raw},
+      limitations: ["web_residue_removed"]};
     record.catalogs.operating_quality.evidence.push({ref: "E1", fact_id: "fact-a", text: `来源《公告》载明：${raw}`, source_ids: ["web.a"]});
     record.insights[0].source_ids = ["web.a"];
     render(<InsightReader record={record}/>);
@@ -205,6 +206,7 @@ describe("Insight Reader", () => {
     const saved = within(dialog).getByText("查看保存原文").closest("details")!;
     expect(saved.open).toBe(false);
     expect(saved.querySelector("pre")?.textContent).toBe(raw);
+    expect(within(dialog).getByText("已去除网页导航与图片残留，非逐字原文")).toHaveAttribute("title", "web_residue_removed");
   });
 
   it("keeps superseded Insights out of the current reading flow", () => {

@@ -96,6 +96,7 @@ def admit_search_batch(batch, *, ticker: str, cutoff: date, clean_excerpts: bool
                     limitations=('source_reported_not_independently_verified', 'selected_web_excerpt',
                                  'native_dimension:'+role, 'web_capability:'+capability,
                                  *(('provider_date_estimate',) if hit.provider == 'tavily' else ()),
+                                 *(('web_residue_removed',) if body != hit.content else ()),
                                  *(('publication_day_precision',) if hit.published_precision == 'day' else ())))
                 fact = RecordClaimV1(claim_id='fact.'+identity, kind='fact',
                     statement=f'来源《{hit.title[:120]}》载明：{text[:1000]}', evidence_ids=(eid,),

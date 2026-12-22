@@ -66,6 +66,7 @@ def test_web_excerpt_cleaning_removes_page_residue_and_keeps_locator():
     batch = material(PAGE_RESIDUE)
     raw = admit_search_batch(batch, ticker='600519.SH', cutoff=batch.requests[0].cutoff)
     assert raw.observations[0].source.content.text == PAGE_RESIDUE
+    assert 'web_residue_removed' not in raw.observations[0].source.limitations
     admitted = admit_search_batch(batch, ticker='600519.SH', cutoff=batch.requests[0].cutoff, clean_excerpts=True)
     source = admitted.observations[0].source
     text = source.content.text
@@ -73,6 +74,9 @@ def test_web_excerpt_cleaning_removes_page_residue_and_keeps_locator():
                     '公司代码：600519\n测试公司公布年度报告，营业收入 745000000 元。证券之星\n\n'
                     '详见[公告原文](https://www.cninfo.com.cn/test.pdf)。')
     assert source.public_url == batch.hits[0].url and source.content.locator_label == '网页原文起始片段'
+    assert 'web_residue_removed' in source.limitations
+    clean = admit_search_batch(material(), ticker='600519.SH', cutoff=batch.requests[0].cutoff, clean_excerpts=True)
+    assert 'web_residue_removed' not in clean.observations[0].source.limitations
     assert text in admitted.observations[0].fact.statement
 
 

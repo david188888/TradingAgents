@@ -14,6 +14,9 @@ const REVIEW = { challenged: "提出质疑", no_counterevidence: "本次审阅�
 const ACTION = { maintain: "维持", revise: "修订", withdraw: "撤回", uncertain: "尚不能回答" };
 const STANCE = { favorable: "有利", neutral: "中性", unfavorable: "不利" };
 
+// Saved limitation codes with a reader label; the code stays in the tooltip.
+const SOURCE_LIMITATIONS: Record<string, string> = { web_residue_removed: "已去除网页导航与图片残留，非逐字原文" };
+
 function Source({source}: {source: SourceEvidenceV1DTO}) {
   const raw = source.content?.text ?? "";
   const shown = source.evidence_id.startsWith("web.") ? cleanWebExcerpt(raw) : raw;
@@ -23,7 +26,7 @@ function Source({source}: {source: SourceEvidenceV1DTO}) {
       {shown !== raw ? <details><summary>查看保存原文</summary><pre>{raw}</pre></details> : null}</> : <p>未保存支持片段。</p>}
     {source.public_url && /^https?:\/\//i.test(source.public_url) ? <a href={source.public_url} target="_blank" rel="noreferrer">打开公开来源 ↗</a> : null}
     <p className="qr-meta">资料可用时间：{source.usable_as_of ?? "未记录"}</p>
-    {source.limitations.map((text, index) => <p key={index}>{text}</p>)}
+    {source.limitations.map((text, index) => <p key={index} title={text}>{SOURCE_LIMITATIONS[text] ?? text}</p>)}
   </section>;
 }
 
