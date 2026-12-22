@@ -163,6 +163,14 @@ collection. [Verification and Challenge](#decision-verification-and-challenge) r
 before synthesis. Source availability is distinct from fact qualification. Reposts do not create
 independent confirmation. Titles and snippets do not prove delivery.
 
+Each specialist sees its own evidence view. Since the frozen `specialist_evidence_policy`
+`valuation-to-market-v1`, the valuation snapshot and history, dated institution forecasts and peer
+valuation facts, with their numeric anchors, go to the valuation-and-market specialist (role ID
+`market_context`); the operating specialist keeps financial and operating evidence only. The valuation
+percentile and reference-range anchors also depend on the earnings-base financial statement, so that
+source's facts appear in both views. The valuation-history and consensus-EPS cards become market-only.
+Runs saved without the key resume with valuation evidence and these cards in the operating view.
+
 Fresh studies present all qualified fact cards and selected exact saved-source passages. Models return
 four-field Insights plus optional outer `search_requests` and `capability_requests`. The host resolves
 references and renders numbers. [V9 semantics](../contracts/research-record.md#insight-first-v9) describes

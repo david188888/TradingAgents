@@ -59,6 +59,7 @@ from tradingagents.research.native_versions import (
     SCOPED_REPAIR_POLICY,
     SEARCH_RESEARCH_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICY,
+    SPECIALIST_EVIDENCE_POLICY,
     STRUCTURED_FINANCIAL_POLICY,
     WEB_EXCERPT_POLICY,
     WEB_EXCERPT_POLICY_V1,
@@ -127,6 +128,8 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "financial_detail_policy": FINANCIAL_DETAIL_POLICY,
         "web_excerpt_policy": WEB_EXCERPT_POLICY,
         "operating_segment_policy": OPERATING_SEGMENT_POLICY,
+        # Closed course runs keep valuation evidence with the operating specialist.
+        **({} if archived_only else {"specialist_evidence_policy": SPECIALIST_EVIDENCE_POLICY}),
         "company_research_policy": COMPANY_RESEARCH_POLICY,
         "report_delivery_policy": REPORT_DELIVERY_POLICY,
         "insight_policy": INSIGHT_POLICY,
@@ -142,12 +145,12 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         "jev_threshold_risk": request.effective_config.get("jev_threshold_risk", 0.15),
         "jev_candidate_limit": request.effective_config.get(
             "jev_candidate_limit", MAX_DECISION_CONFLICT_QUESTIONS),
-        "capability_supplement_policy": None if archived_only else capability_supplement_policy(),
+        "capability_supplement_policy": None if archived_only else capability_supplement_policy(market_valuation=True),
         **({'course_archived_evidence_only': True} if archived_only else {}),
     }
 
 
-def capability_supplement_policy():
+def capability_supplement_policy(*, market_valuation):
     """Frozen model-visible card sets; credential-gated cards are probed here once."""
     from tradingagents.dataflows.capability_catalog import (
         CATALOG_SCHEMA_VERSION,
@@ -160,7 +163,8 @@ def capability_supplement_policy():
     return {"version": CATALOG_SCHEMA_VERSION, "calls_per_role": CAPABILITY_CALLS_PER_ROLE,
             "requirements": sorted(requirements),
             "roles": {role: catalog_identity_digest(
-                load_capability_catalog(role=role, available_requirements=requirements))
+                load_capability_catalog(role=role, available_requirements=requirements,
+                                        market_valuation=market_valuation))
                       for role in ROLE_ORDER}}
 
 
@@ -206,6 +210,9 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
     # Runs saved before segment rows resume with their original source topology.
     if 'operating_segment_policy' not in state['identity']:
         identity.pop('operating_segment_policy', None)
+    # Runs saved before valuation-to-market keep valuation evidence and cards with operating_quality.
+    if 'specialist_evidence_policy' not in state['identity'] and identity.pop('specialist_evidence_policy', None):
+        identity['capability_supplement_policy'] = capability_supplement_policy(market_valuation=False)
     if state["identity"] != identity:
         raise ResearchCheckpointConflict("research checkpoint incompatible")
     if "native_seed" in state:
@@ -468,8 +475,9 @@ class NativeRunner:
         from tradingagents.graph.insight_research import run_insight_research
         from tradingagents.research.insights import build_insight_catalog
         from tradingagents.research.native_policy import fact_views
+        market_valuation = journal.state['identity'].get('specialist_evidence_policy') == SPECIALIST_EVIDENCE_POLICY
         catalogs = {role: build_insight_catalog(seed, facts=facts)
-            for role, facts in fact_views(seed, valuation=True).items()}
+            for role, facts in fact_views(seed, valuation=True, market_valuation=market_valuation).items()}
         search_record = seed
 
         def supplement_insights(questions, round_id):
@@ -478,7 +486,8 @@ class NativeRunner:
             collect = self.search_supplement or collect_insight_supplement
             search_record, result = collect(search_record, questions,
                 coordinator=coordinator, ledger=journal.ledger, round_id=round_id,
-                excerpt_policy=journal.state['identity'].get('web_excerpt_policy'))
+                excerpt_policy=journal.state['identity'].get('web_excerpt_policy'),
+                market_valuation=market_valuation)
             return result
 
         def capability_insights(requests, round_id):
@@ -488,14 +497,15 @@ class NativeRunner:
             with BudgetedSession(journal.ledger, active, lambda: deadline - time.monotonic()) as session:
                 search_record, result = collect(search_record, requests,
                     ledger=journal.ledger, ensure_active=active, round_id=round_id, session=session,
-                    available_requirements=capability_requirements_frozen)
+                    available_requirements=capability_requirements_frozen, market_valuation=market_valuation)
             return result
 
         capability_policy = journal.state['identity'].get('capability_supplement_policy')
         capability_requirements_frozen = frozenset(
             (capability_policy or {}).get('requirements', ()))
         capability_cards = {role: compact_capability_cards(load_capability_catalog(
-            role=role, available_requirements=capability_requirements_frozen)) for role in ROLE_ORDER}
+            role=role, available_requirements=capability_requirements_frozen,
+            market_valuation=market_valuation)) for role in ROLE_ORDER}
 
         record = run_insight_research(run_id=run_id, ticker=request.ticker, analysis_date=seed.analysis_date,
             catalogs=catalogs, caller=model_caller(), journal=journal, ensure_active=active, focus_question=request.research_question,

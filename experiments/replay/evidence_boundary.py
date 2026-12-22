@@ -20,6 +20,7 @@ from tradingagents.execution.capability_gateway import _disclosure_terms
 from tradingagents.execution.models import AnalysisRequest
 from tradingagents.execution.native_runner import (
     WORKFLOW_VERSION,
+    capability_supplement_policy,
     load_native_seed_from_state,
     native_identity,
 )
@@ -37,6 +38,7 @@ from tradingagents.research.native_policy import fact_views
 from tradingagents.research.native_versions import (
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
     SCOPED_REPAIR_POLICY,
+    SPECIALIST_EVIDENCE_POLICY,
 )
 from tradingagents.research.record_codec import snapshot_view
 from tradingagents.research.valuation import ValuationInputsV1, assess_valuation
@@ -46,9 +48,10 @@ from tradingagents.runtime.research_checkpoint import (
     load_checkpoint,
 )
 
-# Config overlays: the downstream review controls plus the specialist hand-off format. T1.2 adds its
-# evidence-view version here once native_identity freezes one.
+# Config overlays: the downstream review controls plus the specialist hand-off format.
 EVIDENCE_VARIANT_FIELDS = PRODUCT_VARIANT_FIELDS | {'insight_experiment'}
+# Replay-only identity overlay for the specialist evidence view; null keeps valuation with operating_quality.
+EVIDENCE_POLICY_FIELD = 'specialist_evidence_policy'
 # Replay-only overlay key that shapes the child identity, not its config. Omitted keeps the current
 # product default (scoped repair); null selects the legacy repair prompt kept for older checkpoints.
 REPAIR_POLICY_FIELD = 'insight_repair_policy'
@@ -181,12 +184,15 @@ def load_evidence_fork(parent_store, parent_run_id):
 
 def child_request(fork, overlay):
     """The parent's request with the variant overlay; returns the child's identity as the product freezes it."""
-    if not set(overlay) <= EVIDENCE_VARIANT_FIELDS | {REPAIR_POLICY_FIELD}:
+    if not set(overlay) <= EVIDENCE_VARIANT_FIELDS | {REPAIR_POLICY_FIELD, EVIDENCE_POLICY_FIELD}:
         raise ValueError('invalid replay variant, overlay field or repeat')
     overlay = dict(overlay)
     repair = overlay.pop(REPAIR_POLICY_FIELD, SCOPED_REPAIR_POLICY)
     if repair not in (None, SCOPED_REPAIR_POLICY):
         raise ValueError(f'insight_repair_policy must be null or {SCOPED_REPAIR_POLICY}')
+    evidence_policy = overlay.pop(EVIDENCE_POLICY_FIELD, SPECIALIST_EVIDENCE_POLICY)
+    if evidence_policy not in (None, SPECIALIST_EVIDENCE_POLICY):
+        raise ValueError(f'specialist_evidence_policy must be null or {SPECIALIST_EVIDENCE_POLICY}')
     identity = fork.parent_identity
     config = {**identity['config'], **overlay}
     config.pop('stop_after_initial_insights', None)
@@ -198,6 +204,9 @@ def child_request(fork, overlay):
     if repair is None:
         # The resume contract keeps a checkpoint without this key on the original repair prompt.
         child.pop('insight_repair_policy')
+    if evidence_policy is None:
+        child.pop(EVIDENCE_POLICY_FIELD)
+        child['capability_supplement_policy'] = capability_supplement_policy(market_valuation=False)
     return request, child
 
 
@@ -266,10 +275,13 @@ class SupplementReplay:
                              {'requests': [item for item in self.log if item['kind'] == kind
                                            and item['round'] == round_id]})
         return current, {'catalogs': {role: build_insight_catalog(current, facts=facts)
-                                      for role, facts in fact_views(current, valuation=True).items()},
+                                      for role, facts in fact_views(current, valuation=True,
+                                                                    market_valuation=self.market_valuation).items()},
                          'affected_roles': list(affected_roles(record, current)), 'gaps': list(dict.fromkeys(gaps))}
 
-    def search(self, record, questions, *, coordinator, ledger, round_id, excerpt_policy=None):
+    def search(self, record, questions, *, coordinator, ledger, round_id, excerpt_policy=None,
+               market_valuation=False):
+        self.market_valuation = market_valuation  # the child's frozen specialist evidence view
         # Cached observations were admitted under the parent's own excerpt policy; nothing is re-admitted.
         observations, gaps = {}, []
         for role, values in questions.items():
@@ -280,7 +292,8 @@ class SupplementReplay:
         return self._admit(record, observations, gaps, ledger=ledger, kind='web_search', round_id=round_id, revise=True)
 
     def capability(self, record, requests, *, ledger, ensure_active, round_id, session=None,
-                   available_requirements=frozenset()):
+                   available_requirements=frozenset(), market_valuation=False):
+        self.market_valuation = market_valuation
         observations, gaps = {}, []
         for role, values in requests.items():
             for value in values:

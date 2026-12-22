@@ -6,7 +6,7 @@ one ``query`` and a gap reason; the host injects the run ticker, routes
 the model-facing compact view.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from tradingagents.agents.schemas._verification_plan import canonical_sha256
 
@@ -86,9 +86,16 @@ CAPABILITY_CARDS = (
 )
 
 
-def load_capability_catalog(*, role=None, available_requirements=frozenset()):
+# valuation-to-market-v1: valuation cards serve the market specialist only.
+MARKET_VALUATION_CARDS = frozenset({"valuation_snapshot", "valuation_history", "consensus_eps", "industry_peers"})
+
+
+def load_capability_catalog(*, role=None, available_requirements=frozenset(), market_valuation=False):
     """Cards a model may request: implemented, credential-satisfied and role-visible."""
-    return tuple(card for card in CAPABILITY_CARDS
+    cards = CAPABILITY_CARDS
+    if market_valuation:
+        cards = (replace(card, roles=(_MARKET,)) if card.id in MARKET_VALUATION_CARDS else card for card in cards)
+    return tuple(card for card in cards
                  if card.implemented and not card.prefetch_only
                  and set(card.requires) <= set(available_requirements)
                  and (role is None or role in card.roles))

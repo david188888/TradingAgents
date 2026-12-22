@@ -35,10 +35,10 @@ class GatewayResult:
 
 
 def execute_capability_requests(requests, *, role, ticker, cutoff, ledger, ensure_active,
-                                session=None, available_requirements=frozenset()):
+                                session=None, available_requirements=frozenset(), market_valuation=False):
     """Validate and execute structured capability requests for one specialist role."""
     visible = {card.id: card for card in load_capability_catalog(
-        role=role, available_requirements=available_requirements)}
+        role=role, available_requirements=available_requirements, market_valuation=market_valuation)}
     normalized, rejected = [], []
     incoming = tuple(requests or ())
     if len(incoming) > _MAX_REQUESTS:

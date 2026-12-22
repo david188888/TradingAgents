@@ -16,12 +16,12 @@ UNIFIED_ROLE_REGISTRY = tuple(
         ("evidence", "Evidence freeze"),
         ("operating_quality", "Operating quality"),
         ("event_context", "Event context"),
-        ("market_context", "Market context"),
+        ("market_context", "Valuation and market"),
         ("jev_verify", "Jev verification"),
         ("challenge", "Evidence challenge"),
         ("response_operating_quality", "Operating reply"),
         ("response_event_context", "Event reply"),
-        ("response_market_context", "Market reply"),
+        ("response_market_context", "Valuation and market reply"),
         ("synthesis", "Research synthesis"),
     )
 )

@@ -16,6 +16,10 @@ WEB_EXCERPT_POLICY = "web-residue-cleaning-v2"
 # Admits annual/half-year segment revenue, cost and gross-margin rows
 # (cninfo.operating_detail) from the selected periodic report.
 OPERATING_SEGMENT_POLICY = "operating-segment-rows-v1"
+# Valuation snapshot/history, institution forecasts and peer valuation facts (with their numeric
+# anchors and the valuation earnings base) go to market_context, and the valuation capability
+# cards become market-only. Runs frozen without it keep valuation in operating_quality.
+SPECIALIST_EVIDENCE_POLICY = "valuation-to-market-v1"
 
 INSIGHT_WORKFLOW_VERSION = 'evidence-production-v9'
 

@@ -22,7 +22,7 @@ ROLE_INFO = {
     "operating_quality": (
         "经营研究",
         "从经营与财务证据提出假设、成立条件和替代解释。",
-        "冻结证据中的经营、财务及合格估值事实；只读取本专项允许的资料。",
+        "冻结证据中的经营与财务事实；只读取本专项允许的资料。",
     ),
     "event_context": (
         "事件研究",
@@ -30,9 +30,9 @@ ROLE_INFO = {
         "冻结证据中的公告与事件事实；未在本专项看到不代表全局缺失。",
     ),
     "market_context": (
-        "市场研究",
-        "解释历史行情和量化背景，提出待核查假设。",
-        "合格行情事实及代码计算的历史指标；价格联动不能证明业务联系。",
+        "估值与市场",
+        "解释估值水平、机构预测、同行比较和历史行情，提出待核查假设。",
+        "合格估值、机构预测、同行报价与行情事实及代码计算的指标；倍数不等于内在价值，价格联动不能证明业务联系。",
     ),
     "jev_verify": (
         "决策核验",
@@ -58,7 +58,7 @@ ROLE_INFO = {
                        "已保存的基础研究与用户关注点；不参与基础专项、挑战或综合。"),
 }
 for _key in ("response_operating_quality", "response_event_context", "response_market_context"):
-    ROLE_INFO[_key] = ({"response_operating_quality": "经营与估值回应", "response_event_context": "事件回应", "response_market_context": "市场回应"}[_key],
+    ROLE_INFO[_key] = ({"response_operating_quality": "经营回应", "response_event_context": "事件回应", "response_market_context": "估值与市场回应"}[_key],
         "逐条回应独立挑战，修正或撤回观点并保留未知项。", "自己的冻结事实、定向挑战和已保存核查；只回应一次。")
 
 

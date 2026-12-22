@@ -28,9 +28,9 @@ app = typer.Typer(name="TradingAgents", help="V9 多 Agent 公司证据研究", 
 
 _ROLE_LABELS = {
     "evidence": "证据整理", "operating_quality": "经营研究", "event_context": "事件研究",
-    "market_context": "市场研究", "challenge": "质疑审阅", "synthesis": "综合判断",
+    "market_context": "估值与市场", "challenge": "质疑审阅", "synthesis": "综合判断",
     "response_operating_quality": "经营回应", "response_event_context": "事件回应",
-    "response_market_context": "市场回应", "focus_response": "关注点回应",
+    "response_market_context": "估值与市场回应", "focus_response": "关注点回应",
 }
 _STATUS_LABELS = {"running": "进行中", "completed": "已保存", "failed": "未完成", "skipped": "跳过"}
 
