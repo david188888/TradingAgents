@@ -3786,7 +3786,9 @@ td.input-ref {
 .audit-research-overview { max-width: 980px; display: grid; gap: 28px; }
 .audit-research-overview section { min-width: 0; }
 .audit-research-overview h4 { margin: 0 0 12px; font-size: 19px; }
-.audit-research-overview p { margin: 10px 0; line-height: 1.75; overflow-wrap: anywhere; }
+.audit-research-overview p,
+.audit-research-gaps li { margin: 10px 0; line-height: 1.75; overflow-wrap: anywhere; }
+.audit-research-gaps { margin: 0; padding: 0; list-style: none; }
 .audit-research-result { padding: 24px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--accent-soft); }
 .audit-research-result h4 { margin-top: 12px; font-size: 25px; }
 .audit-research-issue { padding: 16px 20px; margin: 10px 0; border-left: 3px solid var(--accent); background: var(--panel-alt); }

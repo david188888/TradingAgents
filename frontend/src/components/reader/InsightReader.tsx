@@ -22,6 +22,7 @@ function Source({source}: {source: SourceEvidenceV1DTO}) {
   const raw = content?.text ?? "";
   const fields = content ? isRawFields(content.kind, raw) : false;
   const shown = source.evidence_id.startsWith("web.") ? cleanWebExcerpt(raw) : raw;
+  const limits = sourceLimitations(source.limitations);
   return <section className="ir-source">
     <h5 title={source.source_name}>{sourceLabel(source.source_name)}</h5>
     {content ? <><p title={content.locator_label}>定位：{readableLocator(content.locator_label)}</p>
@@ -29,7 +30,8 @@ function Source({source}: {source: SourceEvidenceV1DTO}) {
         {shown !== raw ? <details><summary>查看保存原文</summary><pre>{raw}</pre></details> : null}</>}</> : <p>未保存支持片段。</p>}
     {source.public_url && /^https?:\/\//i.test(source.public_url) ? <a href={source.public_url} target="_blank" rel="noreferrer">打开公开来源 ↗</a> : null}
     <p className="qr-meta">资料可用时间：{source.usable_as_of ?? "未记录"}</p>
-    {sourceLimitations(source.limitations).map(row => <p key={row.text} title={row.codes.join("\n")}>{row.text}</p>)}
+    {/* Accessible names follow the visible Chinese text; raw codes stay in the tooltip. */}
+    {limits.length ? <ul className="ir-source-limits">{limits.map(row => <li key={row.text} aria-label={row.text} title={row.codes.join("\n")}>{row.text}</li>)}</ul> : null}
   </section>;
 }
 
@@ -199,7 +201,7 @@ export function InsightReader({record, role, explanation, presentation = "report
       {GAP_GROUPS.map(([group, label]) => {
         const rows = gapRows.filter(row => row.group === group);
         if (!rows.length) return null;
-        const list = <ul>{rows.map(row => <li key={row.text} title={row.codes.join("\n")}>{row.urls.length ? <details><summary>{row.text}</summary><ul className="ir-gap-urls">{row.urls.map(url => <li key={url}>{/^https?:\/\//i.test(url) ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : url}</li>)}</ul></details> : row.text}</li>)}</ul>;
+        const list = <ul>{rows.map(row => <li key={row.text} aria-label={row.text} title={row.codes.join("\n")}>{row.urls.length ? <details><summary>{row.text}</summary><ul className="ir-gap-urls">{row.urls.map(url => <li key={url}>{/^https?:\/\//i.test(url) ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : url}</li>)}</ul></details> : row.text}</li>)}</ul>;
         return group === "technical"
           ? <details key={group} className="ir-gap-group"><summary>{label}（{rows.length}）</summary>{list}</details>
           : <div key={group} className="ir-gap-group"><h4>{label}</h4>{list}</div>;

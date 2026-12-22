@@ -46,7 +46,7 @@ export function AuditResearchOverview({ summary, process, response, loading, err
       <h4>资料缺口与使用限制</h4>
       {process?.source_failures.length ? process.source_failures.map(code => <p key={code}>{SOURCE_FAILURES[code] ?? "部分资料未通过获取或来源检查，请结合报告的来源与未知项核对。"}</p>) : <p>{reading ? "正在读取资料缺口…" : !record ? "尚无已发布记录可供核对资料覆盖。未发布不代表没有资料，也不能据此认定资料充分。"
         : dataGaps ? "部分资料未获取或只部分可用，见下列限制。" : gapRows.length ? "未记录资料获取缺口；仍须核对下列流程限制。" : "未记录资料获取缺口或流程限制；这不能证明公司没有风险。"}</p>}
-      {gapRows.slice(0, 3).map(row => <p key={row.text} title={row.codes.join("\n")}>{row.text}</p>)}
+      {gapRows.length ? <ul className="audit-research-gaps">{gapRows.slice(0, 3).map(row => <li key={row.text} aria-label={row.text} title={row.codes.join("\n")}>{row.text}</li>)}</ul> : null}
       {gapRows.length > 3 ? <p>其余 {gapRows.length - 3} 项限制请在完整研究记录中核对。</p> : null}
     </section>
     <section className="audit-research-stages">

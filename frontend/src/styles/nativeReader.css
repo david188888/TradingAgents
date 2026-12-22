@@ -256,3 +256,4 @@
 @media (prefers-reduced-motion:reduce) { .question-reader *,.native-research-page *,.native-research-page *::before,.native-research-page *::after {scroll-behavior:auto!important;animation:none!important;transition:none!important;} }
 .ir-num-mark {margin:0 1px 0 2px;padding:0;border:0;background:none;color:var(--qr-accent,#285c52);font:inherit;font-size:.7em;line-height:1;vertical-align:super;cursor:pointer;}.ir-num-mark:hover,.ir-num-mark:focus-visible {text-decoration:underline;}
 .ir-number.is-focus {margin:0 -9px;padding:0 9px;border-radius:6px;background:var(--qr-soft);}
+.ir-source-limits {margin:0;padding:0;list-style:none;}.ir-source-limits li {margin:8px 0;}

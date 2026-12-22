@@ -245,6 +245,8 @@ describe("AuditCenter", () => {
     expect(screen.getByText("已发布研究报告")).toBeInTheDocument();
     expect(screen.getByText(/技术记录完整不代表研究判断可靠/)).toBeInTheDocument();
     expect(screen.getByText("经营研究部分输出未形成可采纳观点。")).toHaveAttribute("title", "operating_quality_partial");
+    expect(screen.getByRole("listitem", {name: "经营研究部分输出未形成可采纳观点。"})).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", {name: /operating_quality_partial|global_/})).toBeNull();
     expect(screen.getByText("官方经营与财务明细：部分可用。公告正文只保存了选定页摘录，不是全文。")).toBeInTheDocument();
     expect(screen.queryByText(/global_coverage/)).toBeNull();
     expect(screen.getByText("部分资料未获取或只部分可用，见下列限制。")).toBeInTheDocument();

@@ -149,6 +149,8 @@ describe("Insight Reader", () => {
     expect(screen.getByRole("link", {name: "https://b.example/2"})).toBeInTheDocument();
     expect(screen.getByText("1 个联网结果发布时间无法确认或晚于资料截止日，未采用。")).toBeInTheDocument();
     expect(screen.getByText("其他资料或流程限制。")).toHaveAttribute("title", "brand_new_code:x");
+    expect(screen.getByRole("listitem", {name: "其他资料或流程限制。"})).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", {name: /brand_new_code/})).toBeNull();
   });
 
   it("omits the limitation section when every saved coverage item is qualified", () => {
@@ -316,6 +318,7 @@ describe("Insight Reader", () => {
     fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
     const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
     expect(within(dialog).getByText("来源自述，未经独立核实")).toHaveAttribute("title", "source_reported_not_independently_verified");
+    expect(within(dialog).getByRole("listitem", {name: "来源自述，未经独立核实"})).toBeInTheDocument();
     expect(within(dialog).getByText("网页选段，非全文")).toBeInTheDocument();
     expect(within(dialog).getByText("发布日期为搜索服务估计")).toBeInTheDocument();
     expect(within(dialog).getByText("仅为公告目录标题，不代表正文内容或已实施")).toBeInTheDocument();
