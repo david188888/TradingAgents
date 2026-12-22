@@ -50,6 +50,21 @@ export function readableFact(text: string, labels: Record<string, string> = {}):
     .replace(TEXT_AMOUNT, (_, value: string, unit: string) => `= ${formatAmount(value, unit)}`);
 }
 
+const PRICE_BASIS: Record<string, string> = { qfq: "前复权", hfq: "后复权" };
+const DUPLICATE_CONTEXT = /（([^（）·]+ · \d{4}-\d{2}-\d{2})(?: · [^（）]*)?）/g;
+
+/**
+ * Display-only cleanup of saved rendered text. Numeric anchors are rendered by
+ * research/numeric_catalog.py `render_numeric_anchor` with their subject and
+ * date; a model-written parenthetical repeating that context is dropped, and
+ * the `qfq`/`hfq` price-basis codes are labelled. Saved text stays unchanged.
+ */
+export function readableRendered(text: string): string {
+  return text.replace(DUPLICATE_CONTEXT, (match, context: string, offset: number) =>
+    text.slice(Math.max(0, offset - 160), offset).includes(context) ? "" : match)
+    .replace(/\b(qfq|hfq)\b/g, code => PRICE_BASIS[code]);
+}
+
 // Mirrors research/numeric_catalog.py `_BASIS_LABELS`.
 export const BASIS: Record<NumericAnchorV1DTO["basis"], string> = {
   actual_reported: "实际披露", observed_quote: "行情观察", institution_forecast: "机构预测，非已实现",
@@ -63,6 +78,7 @@ const META_LABELS: Record<string, string> = {
   check_status: "检查状态", page: "页码",
 };
 const META_VALUES: Record<string, Record<string, string>> = {
+  price_basis: PRICE_BASIS,
   observation_role: { current: "本期", previous: "上年同期" },
   check_status: { passed: "通过" },
   quote_basis: { unsettled_session_snapshot: "尚未结算快照，非收盘价" },
