@@ -3,6 +3,8 @@ import json
 from collections import Counter
 from datetime import datetime, timezone
 
+from pydantic import ValidationError
+
 from tradingagents.agents.schemas._report_explanation import (
     BATCH_CHAR_LIMIT,
     BATCH_TARGET_LIMIT,
@@ -39,22 +41,33 @@ def _unique(pairs):
 
 
 def parse_reply(response, targets):
+    """Keep each valid entry; return per-target rejection codes and content-free counts."""
     content = response if isinstance(response, str) else normalize_content(response).content
     value = json.loads(content, object_pairs_hook=_unique)
     if not isinstance(value, dict) or value.keys() != {"entries"} or not isinstance(value["entries"], list) or len(value["entries"]) > 32:
         raise ValueError("explanation batch shape invalid")
-    counts = Counter(item.get("target") for item in value["entries"] if isinstance(item, dict) and isinstance(item.get("target"), str))
-    accepted = {}
-    for raw in value["entries"]:
-        try:
-            item = ExplanationEntry.model_validate(raw)
-            if item.target not in targets or counts[item.target] != 1:
+    keys = [item.get("target") if isinstance(item, dict) and isinstance(item.get("target"), str) else None
+            for item in value["entries"]]
+    counts = Counter(keys)
+    accepted, rejected, rejections = {}, {}, Counter()
+    for key, raw in zip(keys, value["entries"], strict=True):
+        if key not in targets:
+            reason = "unknown_target"
+        elif counts[key] != 1:
+            reason = rejected[key] = "duplicate_target"
+        else:
+            try:
+                item = ExplanationEntry.model_validate(raw)
+                validate_explanation_entry(item, targets[key])
+            except ValidationError:
+                reason = rejected[key] = "entry_invalid"
+            except ValueError as exc:
+                reason = rejected[key] = exc.args[0]
+            else:
+                accepted[key] = item
                 continue
-            validate_explanation_entry(item, targets[item.target])
-        except (ValueError, TypeError):
-            continue
-        accepted[item.target] = item
-    return accepted
+        rejections[reason] += 1
+    return accepted, rejected, {"returned_entries": len(keys), "rejections": dict(rejections)}
 
 
 def finish_batches(job, save, reason=None):
@@ -121,7 +134,7 @@ def run_batches(*, job, save, active, request, targets, record):
             prompt = prefix + "\nDATA:\n" + json.dumps(list(pending.values()), ensure_ascii=False)
             response = request(prompt, dispatch, usage)
             try:
-                received = parse_reply(response, pending)
+                received = parse_reply(response, pending)[0]
             except (ValueError, TypeError):
                 received = {}
             entries = {**job().entries, **received}

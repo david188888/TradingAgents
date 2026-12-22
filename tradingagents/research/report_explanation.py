@@ -26,6 +26,6 @@ def explanation_targets(record, *, batched=False):
 def validate_explanation_entry(entry, target):
     from tradingagents.research.quantity_tokens import _scan_literal
     if entry.target != target["target"] or not set(entry.references) <= set(target["references"]):
-        raise ValueError("explanation reference invalid")
+        raise ValueError("reference_invalid")
     _scan_literal(entry.explanation, "explanation")
     _scan_literal(entry.uncertainty, "uncertainty")

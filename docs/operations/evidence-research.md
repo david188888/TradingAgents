@@ -221,7 +221,15 @@ professional text available. GET reads saved explanations; POST to the explanati
 starts or retries an eligible job without changing the baseline report.
 
 Default V9 explanation jobs select at most 32 Insight targets within a 32,000-character target budget
-and run for up to 120 seconds, with one repair opportunity. Existing V9 runs marked
+and run for up to five minutes. The request asks for every target, with quantities in qualitative
+wording, and uses the provider's structured output (ChatGPT strict JSON Schema, DeepSeek/Bailian JSON
+mode); saved prose is still checked afterwards for length, references and literal quantities. Each
+returned entry is accepted or rejected on its own. One repair asks again only for rejected or missing
+targets and names each target's validation code (such as `numeric_literal_unbound` or
+`explanation_not_returned`), never the rejected text. Accepted entries survive a failed repair as a
+partial result. On DeepSeek this request disables thinking and caps output at 8,192 tokens unless
+`stage_models.report_explanation` sets its own thinking, effort or `max_tokens`; ChatGPT receives no
+output cap. Each attempt saves only counts: returned entries and rejections by code. Existing V9 runs marked
 `evidence-packets-v1` use the batched policy: up to 16 targets per batch, 24 requests and five minutes
 overall, with one missing-item repair per batch. Batched retry retains its original deadline, request
 history and accepted entries; it does not reset exhausted limits. Earlier workflow records are unsupported.
