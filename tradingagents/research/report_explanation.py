@@ -2,14 +2,23 @@
 import hashlib
 import json
 
+from tradingagents.agents.schemas._report_explanation import TARGET_POLICY
+
 
 def text_hash(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def explanation_targets(record, *, batched=False):
+def explanation_targets(record, *, batched=False, policy=TARGET_POLICY):
+    """Select explanation targets; saved jobs must pass their own policy to keep their binding."""
     targets, excluded, size = {}, {}, 0
-    for item in (*record.insights, *record.focus_insights):
+    items = (*record.insights, *record.focus_insights)
+    if policy == TARGET_POLICY:
+        # Accepted, then the user's focus, then pending; withdrawn or superseded Insights are not explained.
+        items = (*(i for i in record.insights if i.status == 'accepted'),
+                 *(i for i in record.focus_insights if i.status != 'excluded'),
+                 *(i for i in record.insights if i.status == 'pending'))
+    for item in items:
         key = 'insight:' + item.insight_id
         text = '\n'.join((item.rendered.claim, item.rendered.reasoning, item.rendered.limitations))
         target = {'target': key, 'text': text, 'text_sha256': text_hash(text),

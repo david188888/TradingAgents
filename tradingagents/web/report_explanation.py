@@ -45,7 +45,8 @@ def project_report_explanation(store, run_id, *, service=None):
             return ReportExplanationView(**view).model_dump(mode="json")
         if not eligible or record.construction != "native":
             raise ValueError("explanation_policy_mismatch")
-        targets, excluded = explanation_targets(record, batched=job.batch_policy is not None)
+        targets, excluded = explanation_targets(record, batched=job.batch_policy is not None,
+                                                policy=job.target_policy)
         if (job.base_record_sha256 != digest or job.focus_sha256 is not None
                 or job.targets_sha256 != canonical_sha256(targets)
                 or job.target_hashes != {k: t["text_sha256"] for k, t in targets.items()}

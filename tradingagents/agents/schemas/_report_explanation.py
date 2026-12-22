@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_valid
 
 EXPLANATION_POLICY = "plain-language-report-v1"
 BATCH_EXPLANATION_POLICY = "batched-explanations-v1"
+TARGET_POLICY = "current-insights-v1"
 BATCH_TARGET_LIMIT = 16
 BATCH_CHAR_LIMIT = 32000
 EXPLANATION_REQUEST_LIMIT = 24
@@ -59,6 +60,8 @@ class ExplanationJob(_Model):
     base_record_sha256: str
     focus_sha256: str | None = None
     targets_sha256: str
+    # Jobs saved without this key selected targets in record order, including superseded Insights.
+    target_policy: Literal["current-insights-v1"] | None = None
     config_sha256: str
     language: str
     model: str

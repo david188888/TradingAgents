@@ -13,6 +13,7 @@ from tradingagents.agents.schemas._report_explanation import (
     EXPLANATION_POLICY,
     EXPLANATION_REQUEST_LIMIT,
     EXPLANATION_TIMEOUT_SECONDS,
+    TARGET_POLICY,
     ExplanationAttempt,
     ExplanationJob,
     ExplanationProposal,
@@ -64,9 +65,12 @@ class ExplanationService:
                 or record.construction != "native" or record.schema_version != "insight-research-v1"):
             raise ValueError("explanation_not_eligible")
         batched = snapshot.metadata.get("research_delivery_policy") == "evidence-packets-v1"
-        targets, excluded = explanation_targets(record, batched=batched)
-        identity = {"base_record_sha256": canonical_sha256(record), "focus_sha256": None,
-                    "targets_sha256": canonical_sha256(targets)}
+        base_sha256 = canonical_sha256(record)
+
+        def select(policy):
+            targets, excluded = explanation_targets(record, batched=batched, policy=policy)
+            return targets, excluded, {"base_record_sha256": base_sha256, "focus_sha256": None,
+                                       "targets_sha256": canonical_sha256(targets), "target_policy": policy}
         config = dict(snapshot.metadata["effective_config"])
         frozen_config_hash = canonical_sha256(config)
         if isinstance(config.get("backend_url"), dict):
@@ -85,6 +89,8 @@ class ExplanationService:
                 chatgpt_policy = validate_request_policy(frozen_policy.get("chatgpt_request_policy"))
         with self._guard, self.store.lock_for(run_id):
             prior = read_explanation_job(self.store, run_id)
+            # A saved job is verified, and a batched job resumed, under the selection it was created with.
+            targets, excluded, identity = select(prior.target_policy if prior else TARGET_POLICY)
             if prior:
                 if any(getattr(prior, k) != v for k, v in identity.items()) or prior.config_sha256 != frozen_config_hash:
                     raise ValueError("explanation_binding_mismatch")
@@ -97,6 +103,7 @@ class ExplanationService:
             if prior and prior.batch_policy:
                 job = prior.model_copy(update={"state": "generating", "reason_code": None})
             else:
+                targets, excluded, identity = select(TARGET_POLICY)
                 job = ExplanationJob(job_id=uuid.uuid4().hex, run_id=run_id, **identity,
                     config_sha256=frozen_config_hash, language=snapshot.output_language,
                     model=model, state="generating", unavailable_targets=excluded,
