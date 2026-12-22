@@ -42,7 +42,7 @@ const REASONS: Record<string, string> = {
 const PROFILE_FIELDS: Record<string, string> = { introduction: "公司介绍", main_business: "主营业务", business_scope: "经营范围", industry: "所属行业" };
 const VENDORS: Record<string, string> = { eastmoney: "东方财富", ths: "同花顺" };
 const FIELDS: Record<string, string> = { revenue: "营业收入" };
-const SEGMENT_CLASSES: Record<string, string> = { industry: "分行业", product: "分产品", region: "分地区", business: "分业务", segment: "分部" };
+export const SEGMENT_CLASSES: Record<string, string> = { industry: "分行业", product: "分产品", region: "分地区", business: "分业务", segment: "分部" };
 const SEGMENT_TABLES: Record<string, string> = { composition: "营业收入构成表", profitability: "收入、成本与毛利率表" };
 const URL_REJECTIONS: Record<string, string> = {
   original_body_missing: "个联网结果未取得原文正文，未采用",

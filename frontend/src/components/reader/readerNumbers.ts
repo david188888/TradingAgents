@@ -1,4 +1,5 @@
 import type { NumericAnchorV1DTO } from "../../api/contracts";
+import { SEGMENT_CLASSES } from "./readerGaps";
 import { cleanWebExcerpt } from "./webExcerpt";
 
 /** Display-only formatting; saved values and fact statements stay unchanged. */
@@ -24,8 +25,26 @@ const FIELD_CODE = /（[a-z_]+\.[a-z0-9_]+）/g;
 const PERIOD_PAIR = /本期 (-?\d+(?:\.\d+)?)，上年同期间 (-?\d+(?:\.\d+)?) CNY/g;
 const BARE_FIELD = /\b(?:income|balancesheet|cashflow)\.[a-z0-9_]+\b/g;
 
-/** Clean web page residue, hide `（table.field）` codes, label bare codes, and format saved CNY amounts. */
+// Field keys in research/native_record.py operating-detail fact statements.
+const SEGMENT_FIELDS: Record<string, [string, string]> = {
+  revenue: ["营业收入", "CNY"], prior_revenue: ["上年同期营业收入", "CNY"], cost: ["营业成本", "CNY"],
+  gross_margin_percent: ["毛利率", "%"], revenue_share_percent: ["收入占比", "%"],
+};
+
+/** Label classification and field keys of a saved segment fact and format its amounts. */
+function readableSegment(text: string): string {
+  return text.replace(/\b([a-z]+) 分类“/g, (code, key: string) => SEGMENT_CLASSES[key] ? `${SEGMENT_CLASSES[key]}“` : code)
+    .replace(/\b([a-z_]+)=(-?\d+(?:\.\d+)?)/g, (code, key: string, value: string) =>
+      SEGMENT_FIELDS[key] ? `${SEGMENT_FIELDS[key][0]} ${formatAmount(value, SEGMENT_FIELDS[key][1])}` : code)
+    .replace(/(毛利润（营业收入−营业成本）)(-?\d+(?:\.\d+)?) CNY/, (_, head: string, value: string) => head + formatAmount(value, "CNY"))
+    .replace(/占同一([a-z]+)分类毛利润合计 (-?\d+(?:\.\d+)?)%/, (code, key: string, value: string) =>
+      SEGMENT_CLASSES[key] ? `占${SEGMENT_CLASSES[key]}毛利润合计 ${formatAmount(value, "%")}` : code)
+    .replace("；金额 CNY，百分比字段单位 %", "");
+}
+
+/** Clean web page residue, hide `（table.field）` codes, label bare codes, and format saved CNY amounts and segment rows. */
 export function readableFact(text: string, labels: Record<string, string> = {}): string {
+  if (text.startsWith("公司经营披露：")) return readableSegment(text);
   return (text.startsWith("来源《") ? cleanWebExcerpt(text) : text).replace(FIELD_CODE, "").replace(BARE_FIELD, code => labels[code] ?? code)
     .replace(PERIOD_PAIR, (_, current: string, prior: string) => `本期 ${formatAmount(current, "CNY")}，上年同期间 ${formatAmount(prior, "CNY")}`)
     .replace(TEXT_AMOUNT, (_, value: string, unit: string) => `= ${formatAmount(value, unit)}`);
