@@ -109,6 +109,24 @@ def test_unknown_synthesis_citations_are_dropped_when_a_valid_insight_remains(tm
     assert execute(journal, lambda *a, **k: (_ for _ in ()).throw(AssertionError('replay called model'))) == report
 
 
+@pytest.mark.parametrize('refs, dropped', [(['[I1]'], ()), (['[I1]', '[I999]'], ('I999',))])
+def test_bracketed_synthesis_insight_refs_are_valid_citations(tmp_path, refs, dropped):
+    _, journal, _ = setup(tmp_path)
+    phases = []
+
+    def respond(stage, context, *, phase='main'):
+        value = response(stage, context, phase=phase)
+        if stage == 'synthesis':
+            phases.append(phase)
+            value['insight_refs'] = refs
+        return value
+
+    report = execute(journal, respond)
+    assert phases == ['main']
+    assert report.synthesis.dropped_refs == dropped
+    assert report.synthesis.insight_ids == (report.insights[0].insight_id,)
+
+
 def test_synthesis_without_a_valid_insight_after_dropping_still_fails(tmp_path):
     _, journal, _ = setup(tmp_path)
     phases = []
