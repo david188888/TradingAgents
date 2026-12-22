@@ -22,7 +22,8 @@ from tradingagents.runtime.store import RunStore
 
 def test_index_deduplicates_without_reencoding_on_budget_changes(tmp_path, monkeypatch):
     observer, journal, _ = journal_setup(tmp_path)
-    payload = {"body": "财报正文" * 12_000, "api_key": "not-a-real-key"}
+    # Large enough that the identity carried by each small index stays well below one body encoding.
+    payload = {"body": "财报正文" * 16_000, "api_key": "not-a-real-key"}
     journal.put("native_seed", payload)
     seed_sequence = journal.last_event.sequence
     journal.put("insight.report", payload)

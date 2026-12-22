@@ -85,8 +85,9 @@ segments, makes that table unavailable. Classifications are never summed togethe
 headers such as sales mode end the previous classification. Gross profit is revenue minus cost of
 one row; its share is computed only when that classification's rows cover reported operating
 revenue within cell rounding, otherwise the gap `operating_gross_profit_contribution_unavailable:*`
-is kept. It is a gross-profit share, not a net-profit contribution. Runs saved before this policy
-resume without segment rows.
+is kept. It is a gross-profit share, not a net-profit contribution. The numeric catalog anchors only
+revenue, gross margin, gross profit and the two shares; prior-period, cost and reported change cells
+stay in the saved row. Runs saved before this policy resume without segment rows.
 
 For CNINFO title collection, the native collector checks each publication date against the
 collection window and captures the title, date and link as source evidence. The

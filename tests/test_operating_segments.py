@@ -231,6 +231,10 @@ def test_segment_rows_become_operating_facts_and_numeric_anchors(monkeypatch):
     assert len(profit) == 6 and all(a["basis"] == "computed_statistic" for a in profit + shares)
     assert sorted(a["metadata"]["classification"] for a in shares) == ["business", "region", "region"]
     assert all(a["lineage"]["calculation_version"] == OPERATING_SEGMENT_POLICY for a in profit + shares)
+    # Slim catalog: prior-period, cost and reported-change cells stay in the payload only.
+    assert {a["definition_key"] for a in anchors} == {"operating.revenue", "operating.gross_margin_percent",
+        "operating.revenue_share_percent", "operating.gross_profit", "operating.gross_profit_share_percent"}
+    assert len(catalog["anchors"]) + len(catalog["metadata"]) == 43
 
 
 def test_runs_saved_before_the_segment_policy_resume_unchanged(tmp_path):

@@ -213,10 +213,10 @@ def _operating(builder, source, payload):
     row = payload.get("row", {})
     locator = f"operating[{row['classification']}:{row['name']}].page[{row['page']}]"
     facts = builder.matching(source.evidence_id, locator)
-    fields = {"revenue": ("营业收入", "CNY"), "prior_revenue": ("上年同期营业收入", "CNY"),
-              "cost": ("营业成本", "CNY"), "gross_margin_percent": ("毛利率", "%"),
-              "revenue_share_percent": ("营业收入占比", "%"), "prior_share_percent": ("上年营业收入占比", "%"),
-              "revenue_change_percent": ("披露营业收入同比", "%"), "cost_change_percent": ("披露成本同比", "%")}
+    # Key numbers only: prior-period, cost and reported change cells stay in the
+    # saved row and fact text, but are not catalog anchors (catalog size budget).
+    fields = {"revenue": ("营业收入", "CNY"), "gross_margin_percent": ("毛利率", "%"),
+              "revenue_share_percent": ("营业收入占比", "%")}
     for field, (label, unit) in fields.items():
         builder.add(definition="operating." + field, label=label, value=row.get(field), unit=unit,
             facts=facts, sources=[source.evidence_id], subject=builder.record.ticker + " · " + row["name"],
