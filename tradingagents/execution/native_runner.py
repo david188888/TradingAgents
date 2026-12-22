@@ -64,6 +64,7 @@ from tradingagents.research.native_versions import (
     STRUCTURED_FINANCIAL_POLICY,
     WEB_EXCERPT_POLICY,
     WEB_EXCERPT_POLICY_V1,
+    WEB_EXCERPT_POLICY_V2,
 )
 from tradingagents.runtime.research_checkpoint import (
     ResearchCheckpointConflict,
@@ -207,11 +208,11 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
     # Runs saved before retention supersede a role at once and never repair a reply.
     if 'insight_revision_policy' not in state['identity']:
         identity.pop('insight_revision_policy', None)
-    # Runs saved before excerpt cleaning keep admitting raw web excerpts; v1 runs keep v1 cleaning.
+    # Runs saved before excerpt cleaning keep admitting raw web excerpts; v1/v2 runs keep their cleaning.
     if 'web_excerpt_policy' not in state['identity']:
         identity.pop('web_excerpt_policy', None)
-    elif state['identity']['web_excerpt_policy'] == WEB_EXCERPT_POLICY_V1:
-        identity['web_excerpt_policy'] = WEB_EXCERPT_POLICY_V1
+    elif state['identity']['web_excerpt_policy'] in (WEB_EXCERPT_POLICY_V1, WEB_EXCERPT_POLICY_V2):
+        identity['web_excerpt_policy'] = state['identity']['web_excerpt_policy']
     # Runs saved before segment rows resume with their original source topology.
     if 'operating_segment_policy' not in state['identity']:
         identity.pop('operating_segment_policy', None)
