@@ -11,10 +11,10 @@ TARGETED_REVIEW_POLICY = "targeted-v1"
 
 
 def decision_run_config(enabled, model, *, configured):
-    """Freeze policy for a new study. Omitted enablement follows key availability."""
+    """Freeze policy for a new study. Verification stays off unless explicitly enabled."""
     if enabled is not None and type(enabled) is not bool:
         raise ValueError("jev_verification_enabled must be boolean")
-    enabled = configured if enabled is None else enabled
+    enabled = bool(enabled)
     if enabled and not configured:
         raise ValueError("决策核验需要配置 OPENROUTER_API_KEY。")
     if not isinstance(model, str) or not model.strip():

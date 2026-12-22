@@ -55,12 +55,13 @@ tradingagents analyze --ticker 002130 --provider bailian
 
 ### Decision verification and Challenge
 
-With `OPENROUTER_API_KEY` configured, new Web and CLI studies enable decision verification by default.
+New Web and CLI studies leave decision verification off unless it is explicitly enabled, whether or not
+`OPENROUTER_API_KEY` is configured. Saved runs resume with the setting frozen when they started.
 The primary model is `perplexity/pplx-decider-flash-v1.3:free`. For each Insight, a failed or rate-limited
 call tries `typesafe/jev-1.14` once if the run has budget left. Jev is billed by usage. Choosing Jev as
 the primary reverses the order. If verification cannot complete, the run fails before Challenge or
-synthesis. Recorded usage and failure diagnostics stay in the run record. Without the key, omitted
-enablement leaves the run on the Challenge-only path.
+synthesis. Recorded usage and failure diagnostics stay in the run record. Runs without verification
+use the Challenge-only path.
 Explicit enablement without the key is rejected. In Web, the model setup for single and batch runs shows
 both the verification toggle and the possible usage charge before submission. See [CLI local settings](cli-research.md#decision-verification)
 for the equivalent controls. If verification fails, previously saved specialist Insights stay readable in their own stages.

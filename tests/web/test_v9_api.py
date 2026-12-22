@@ -248,10 +248,10 @@ def test_default_decision_failure_is_terminal_and_publishes_no_report(tmp_path):
     with workbench(tmp_path, caller=DecisionFailure(),
                    environment={"OPENROUTER_API_KEY": "offline-openrouter"}) as (client, manager, store, calls):
         defaults = client.get("/api/config").json()["defaults"]
-        assert defaults["jev_verification_enabled"] is True
+        assert defaults["jev_verification_enabled"] is False
         assert defaults["jev_model"] == "perplexity/pplx-decider-flash-v1.3:free"
 
-        response = client.post("/api/runs", json=BODY)
+        response = client.post("/api/runs", json={**BODY, "jev_verification_enabled": True})
         assert response.status_code == 201, response.text
         run_id = response.json()["run_id"]
         snapshot = manager.wait(run_id, timeout=5)

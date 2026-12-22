@@ -35,9 +35,9 @@ on the run request; the standard Web form keeps the default.
 
 ### Decision verification
 
-New runs with `OPENROUTER_API_KEY` use Perplexity Decider Flash first, with a paid Jev fallback.
-Set `run.jev_model` to `typesafe/jev-1.14` in local JSON to reverse the order, or set
-`run.jev_verification_enabled` to `false` to disable the stage. See
+Decision verification is off by default. Set `run.jev_verification_enabled` to `true` in local JSON
+(requires `OPENROUTER_API_KEY`) to enable it; it then uses Perplexity Decider Flash first, with a paid
+Jev fallback. Set `run.jev_model` to `typesafe/jev-1.14` to reverse the order. See
 [Decision verification and Challenge](evidence-research.md#decision-verification-and-challenge)
 for the shared fallback and failure rules.
 
