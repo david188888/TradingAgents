@@ -61,6 +61,7 @@ from tradingagents.research.native_versions import (
     SLIM_INSIGHT_CONTEXT_POLICY,
     STRUCTURED_FINANCIAL_POLICY,
     WEB_EXCERPT_POLICY,
+    WEB_EXCERPT_POLICY_V1,
 )
 from tradingagents.runtime.research_checkpoint import (
     ResearchCheckpointConflict,
@@ -197,9 +198,11 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
         identity.pop('jev_gate', None)
     if 'insight_repair_policy' not in state['identity']:
         identity.pop('insight_repair_policy', None)
-    # Runs saved before excerpt cleaning keep admitting raw web excerpts.
+    # Runs saved before excerpt cleaning keep admitting raw web excerpts; v1 runs keep v1 cleaning.
     if 'web_excerpt_policy' not in state['identity']:
         identity.pop('web_excerpt_policy', None)
+    elif state['identity']['web_excerpt_policy'] == WEB_EXCERPT_POLICY_V1:
+        identity['web_excerpt_policy'] = WEB_EXCERPT_POLICY_V1
     # Runs saved before segment rows resume with their original source topology.
     if 'operating_segment_policy' not in state['identity']:
         identity.pop('operating_segment_policy', None)
@@ -475,7 +478,7 @@ class NativeRunner:
             collect = self.search_supplement or collect_insight_supplement
             search_record, result = collect(search_record, questions,
                 coordinator=coordinator, ledger=journal.ledger, round_id=round_id,
-                clean_excerpts=journal.state['identity'].get('web_excerpt_policy') == WEB_EXCERPT_POLICY)
+                excerpt_policy=journal.state['identity'].get('web_excerpt_policy'))
             return result
 
         def capability_insights(requests, round_id):

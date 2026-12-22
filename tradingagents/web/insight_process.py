@@ -1,6 +1,7 @@
 """Read-only Insight stage material and execution progress."""
 
 from tradingagents.agents.schemas._insight import InsightBatch, InsightCatalog, InsightReport
+from tradingagents.llm_clients.chatgpt_errors import ModelFailureDiagnostic
 from tradingagents.research.insight_report import validate_insight_report
 from tradingagents.web.reader_process_models import ReaderAgentDTO, ReaderProcessDTO, ReaderRole
 
@@ -44,6 +45,27 @@ def stage_report(ctx):
     return validate_insight_report(report)
 
 
+_CAUSE_LABELS = {
+    'pending_items': '待验证观点', 'rejected_items': '格式无效观点', 'no_items': '未输出观点',
+    'unanswered': '未得到有效回应', 'response_uncertain': '回应为尚不能回答',
+    'numeric_literal_unbound': '正文直接写入未绑定数值', 'numeric_scope': '数值超出资料范围',
+    'reference_unknown': '引用了不存在的依据编号', 'evidence_missing': '未引用依据',
+    'source_unavailable': '来源不可用', 'supplement_shape_invalid': '补证结果格式无效',
+}
+
+
+def failure_diagnostic(role, reason):
+    """Readable stage cause; the typed codes stay visible for diagnosis."""
+    parts = []
+    for part in reason.split():
+        code, _, count = part.rpartition(':')
+        if code in _CAUSE_LABELS:
+            parts.append(f'{_CAUSE_LABELS[code]} {count}')
+    summary = '；'.join(parts) or '未分类'
+    return ModelFailureDiagnostic(stage=role, category='insight_stage_failed', action='retry_later',
+        safe_message=f'本环节未形成可采用的结果：{summary}。代码：{reason}'[:300])
+
+
 def insight_agent(ctx, role):
     base = {'run_id': ctx.snapshot.run_id, 'source_sequence': ctx.sequence, 'role_key': role,
         'origin': 'code' if role in {'evidence', 'code_checks'} else 'model',
@@ -67,7 +89,7 @@ def insight_agent(ctx, role):
 
 def insight_process(ctx):
     from tradingagents.web.reader_process_projection import ROLE_INFO, native_counts
-    roles = []
+    roles, failures = [], []
     statuses = {e.actor_id: e.payload.get('new_status') for e in ctx.events if e.type == 'role.status_changed'}
     for role in ROLE_INFO:
         if role == 'jev_verify' and not (ctx.checkpoint.get('identity', {}).get('jev_verification_enabled')
@@ -85,6 +107,10 @@ def insight_process(ctx):
             output_sequence=ctx.sequence if output.insight_record is not None else None,
             main_budget=counts.main_budget, sdk_main=counts.sdk_main, sdk_repair=counts.sdk_repair,
             focus_budget=counts.focus_budget, sdk_focus=counts.sdk_focus))
+        reason = ctx.checkpoint.get('insight.failure_reason.' + role)
+        if roles[-1].status == 'failed' and reason:
+            failures.append(failure_diagnostic(role, reason))
     return ReaderProcessDTO(run_id=ctx.snapshot.run_id, source_sequence=ctx.sequence, profile='evidence_v1',
         workflow_version='evidence-production-v9', availability='ready' if ctx.checkpoint.get('insight.report') else 'partial',
-        primary_selection='synthesis', counts=native_counts(ctx.checkpoint), roles=tuple(roles))
+        primary_selection='synthesis', counts=native_counts(ctx.checkpoint), roles=tuple(roles),
+        model_failures=tuple(failures))

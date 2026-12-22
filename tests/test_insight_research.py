@@ -74,6 +74,7 @@ def test_unrepaired_synthesis_records_the_rejected_issues(tmp_path):
     report = execute(journal, respond)
     assert report.synthesis is None and 'synthesis_unavailable' in report.gaps
     assert journal.state['insight.diagnostics.synthesis'] == ['reference_unknown']
+    assert journal.state['insight.failure_reason.synthesis'] == 'reference_unknown:1'
 
 
 def test_truncated_specialist_is_not_resent_in_a_repair_round(tmp_path):
@@ -90,6 +91,7 @@ def test_truncated_specialist_is_not_resent_in_a_repair_round(tmp_path):
     assert ('operating_quality', 'repair') not in seen
     assert report.stages['operating_quality'] == 'failed'
     assert 'operating_quality_output_limit' in report.gaps
+    assert journal.state['insight.failure_reason.operating_quality'] == 'no_items:1 main:response_output_limit'
 
 
 def test_only_failed_items_are_repaired_and_accepted_item_is_immutable(tmp_path):
@@ -543,6 +545,15 @@ def test_conflicting_duplicate_replies_do_not_choose_a_version(tmp_path):
     assert report.responses == ()
     assert report.insights[0].status == 'accepted'
     assert 'response_operating_quality_unresolved' in report.gaps
+    assert journal.state['insight.failure_reason.response_operating_quality'] == 'unanswered:1 duplicate_target:2'
+
+
+def test_failed_stage_cause_reads_in_the_audit_process():
+    from tradingagents.web.insight_process import failure_diagnostic
+    diagnostic = failure_diagnostic('market_context', 'pending_items:7 numeric_literal_unbound:7')
+    assert diagnostic.stage == 'market_context' and diagnostic.category == 'insight_stage_failed'
+    assert diagnostic.safe_message == ('本环节未形成可采用的结果：待验证观点 7；正文直接写入未绑定数值 7。'
+                                       '代码：pending_items:7 numeric_literal_unbound:7')
 
 
 def test_saved_review_text_is_revalidated(tmp_path):

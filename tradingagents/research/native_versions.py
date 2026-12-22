@@ -9,7 +9,10 @@ STRUCTURED_FINANCIAL_POLICY = "structured-financial-checks-v1"
 FINANCIAL_DETAIL_POLICY = "financial-detail-fields-v1"
 
 # New runs strip page residue from saved web excerpts; runs saved without it keep raw excerpts.
-WEB_EXCERPT_POLICY = "web-residue-cleaning-v1"
+# v2 also accepts quoted link titles, drops share-toolbar lines and keeps only link text;
+# runs frozen with v1 resume with v1 cleaning.
+WEB_EXCERPT_POLICY_V1 = "web-residue-cleaning-v1"
+WEB_EXCERPT_POLICY = "web-residue-cleaning-v2"
 # Admits annual/half-year segment revenue, cost and gross-margin rows
 # (cninfo.operating_detail) from the selected periodic report.
 OPERATING_SEGMENT_POLICY = "operating-segment-rows-v1"
