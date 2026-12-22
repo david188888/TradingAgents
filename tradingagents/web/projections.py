@@ -41,17 +41,28 @@ def recent_runs_page(
                 "ticker": item.ticker,
                 "status": item.status,
                 "created_at": item.created_at,
-                "completed_at": None,
+                "completed_at": item.completed_at,
                 "latest_sequence": item.latest_sequence,
                 "final_signal": item.final_signal,
                 "error_category": item.error_category,
-                "duration_ms": None,
+                "duration_ms": duration_ms(item.created_at, item.completed_at),
                 "data_quality_level": "unknown",
             }
             for item in selected
         ],
         "next_cursor": next_cursor,
     }
+
+
+def duration_ms(created_at: str, completed_at: str | None) -> int | None:
+    if completed_at is None:
+        return None
+    try:
+        start = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        end = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return max(0, round((end - start).total_seconds() * 1000))
 
 
 def _encode_cursor(created_at: str, run_id: str) -> str:

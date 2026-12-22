@@ -11,7 +11,6 @@ import { cancelRun, retryRun, resumeRun } from "../../api/client";
 /** One workbench for current Insight research, including saved stage evidence. */
 export function WorkbenchLayout(): JSX.Element {
   const { run_id, stream, selectRun, reconnectRun } = useWorkbenchStore();
-  const history = useRunHistory();
   const [auditOpen, setAuditOpen] = useState(false);
   // Reading a saved run folds only the configuration; history stays visible for switching reports.
   const [configCollapsed, setConfigCollapsed] = useState(false);
@@ -20,6 +19,7 @@ export function WorkbenchLayout(): JSX.Element {
   const state = stream.state?.meta.run_id === run_id ? stream.state : null;
   const status = state?.meta.status ?? "created";
   const terminal = ["completed", "failed", "cancelled", "interrupted"].includes(status);
+  const history = useRunHistory({ runId: run_id, terminal });
   const record = useResearchRecord(terminal ? run_id : null);
   const act = async (kind: "cancel" | "retry" | "resume") => {
     if (!run_id) return;

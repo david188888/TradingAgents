@@ -159,6 +159,7 @@ class RunSummary:
     final_signal: str | None = None
     summary: str | None = None
     error_category: str | None = None
+    completed_at: str | None = None
 
     @classmethod
     def from_snapshot(cls, snapshot: RunSnapshot) -> RunSummary:
@@ -174,4 +175,5 @@ class RunSummary:
             final_signal=snapshot.final_signal,
             summary=snapshot.summary,
             error_category=snapshot.error_category,
+            completed_at=snapshot.completed_at,
         )

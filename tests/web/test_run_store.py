@@ -306,3 +306,16 @@ def test_unknown_directories_and_files_do_not_become_history(tmp_path):
     store = RunStore(tmp_path)
 
     assert store.list_runs() == []
+
+
+def test_recent_runs_page_reports_completion_time_and_duration(tmp_path):
+    from tradingagents.web.projections import recent_runs_page
+
+    store = RunStore(tmp_path)
+    started = _snapshot(captured=datetime(2026, 12, 22, 3, 42, 38, 135000, tzinfo=timezone.utc))
+    store.create_run(started.evolve(status="completed", completed_at="2026-12-22T03:53:17.519Z"))
+
+    item = recent_runs_page(store.list_runs(), limit=20, cursor=None)["items"][0]
+
+    assert item["completed_at"] == "2026-12-22T03:53:17.519Z"
+    assert item["duration_ms"] == 639384

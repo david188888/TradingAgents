@@ -2,8 +2,8 @@
  * F3 - Hook for loading the run history list from GET /api/runs.
  *
  * Fetches once on mount; exposes refresh() so the layout can re-fetch after a
- * run starts/ends (e.g. after createRun resolves or a terminal stream event
- * arrives). The backend returns runs newest-first; this hook preserves that
+ * run starts. When the active run reaches a terminal status while its history
+ * row still shows it in progress, the list is refreshed once. The backend returns runs newest-first; this hook preserves that
  * order. Cursor pages append older records; refresh invalidates stale reads.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,7 +23,9 @@ export interface UseRunHistoryResult {
   clearAll: () => Promise<DeleteAllRunsResultDTO | null>;
 }
 
-export function useRunHistory(): UseRunHistoryResult {
+const TERMINAL = new Set(["completed", "failed", "cancelled", "interrupted"]);
+
+export function useRunHistory(active?: { runId: string | null; terminal: boolean }): UseRunHistoryResult {
   const [runs, setRuns] = useState<RunSummaryDTO[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<Error | null>(null);
@@ -86,6 +88,9 @@ export function useRunHistory(): UseRunHistoryResult {
       request.current = null;
     };
   }, [refresh]);
+
+  const stale = Boolean(active?.terminal) && runs.some(run => run.run_id === active?.runId && !TERMINAL.has(run.status));
+  useEffect(() => { if (stale) void refresh(); }, [stale, refresh]);
 
   const removeRun = useCallback(async (run_id: string): Promise<boolean> => {
     try {

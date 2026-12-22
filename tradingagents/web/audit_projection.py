@@ -36,6 +36,7 @@ from .audit_models import (
     AuditUsageMetric,
     AuditUsageRow,
 )
+from .projections import duration_ms
 from .reader_process_projection import native_counts
 
 
@@ -370,17 +371,6 @@ def _stage_navigation(roles):
 
 
 
-def _duration_ms(snapshot: RunSnapshot) -> int | None:
-    if snapshot.completed_at is None:
-        return None
-    try:
-        start = datetime.fromisoformat(snapshot.created_at.replace("Z", "+00:00"))
-        end = datetime.fromisoformat(snapshot.completed_at.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return max(0, round((end - start).total_seconds() * 1000))
-
-
 _USAGE_LABELS = {
     "initial_research": "初次专项研究",
     "supplement_review": "补证后专项复核",
@@ -527,7 +517,7 @@ def _build_summary(
             mode=snapshot.mode,
             created_at=snapshot.created_at,
             completed_at=snapshot.completed_at,
-            duration_ms=_duration_ms(snapshot),
+            duration_ms=duration_ms(snapshot.created_at, snapshot.completed_at),
             llm_provider=snapshot.llm_provider,
             quick_think_llm=snapshot.quick_think_llm,
             deep_think_llm=snapshot.deep_think_llm,
@@ -603,7 +593,7 @@ def _unavailable_summary(snapshot: RunSnapshot) -> AuditSummaryDTO:
             mode=snapshot.mode,
             created_at=snapshot.created_at,
             completed_at=snapshot.completed_at,
-            duration_ms=_duration_ms(snapshot),
+            duration_ms=duration_ms(snapshot.created_at, snapshot.completed_at),
             llm_provider=snapshot.llm_provider,
             quick_think_llm=snapshot.quick_think_llm,
             deep_think_llm=snapshot.deep_think_llm,

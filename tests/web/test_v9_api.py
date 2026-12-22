@@ -60,7 +60,9 @@ def test_current_http_flow_publishes_exact_insight_and_stage_views(tmp_path):
         assert report["record"]["schema_version"] == "insight-research-v1"
         assert completed.ticker == report["record"]["ticker"] == "002130.SZ"
         assert report["record"]["synthesis"]["stance"] == "neutral"
-        assert client.get(f"/api/runs/{run_id}/reader/process").json()["availability"] == "ready"
+        process = client.get(f"/api/runs/{run_id}/reader/process").json()
+        assert process["availability"] == "ready"
+        assert {role["role_key"]: role["status"] for role in process["roles"]}["code_checks"] == "completed"
         assert client.get(f"/api/runs/{run_id}/reader/agents/operating_quality").json()["insight_record"] == report["record"]
         assert client.get(f"/api/runs/{run_id}/audit").status_code == 200
         blob = next((store.root / run_id / CHECKPOINT_BLOB_KIND).glob("*.json"))

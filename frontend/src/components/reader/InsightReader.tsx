@@ -1,32 +1,35 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { InsightReportDTO, SourceEvidenceV1DTO, ReportExplanationDTO, SavedInsightDTO } from "../../api/contracts";
+import { AGENT_LABELS } from "../../domain/readerExplanation";
 import { useFieldLabels } from "../../hooks/useFieldLabels";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
 import { GAP_GROUPS, readerGaps } from "./readerGaps";
-import { BASIS, formatAmount, readableFact, readableMetadata } from "./readerNumbers";
+import { BASIS, formatAmount, readableFact, readableMetadata, readableRendered } from "./readerNumbers";
+import { isRawFields, readableLocator, sourceLabel, sourceLimitations } from "./readerSources";
 import { cleanWebExcerpt } from "./webExcerpt";
 
-const ROLES: Record<string, string> = { operating_quality: "经营研究", event_context: "事件研究", market_context: "市场研究", focus_response: "关注点回应" };
+const ROLES: Record<string, string> = { operating_quality: AGENT_LABELS.operating_quality, event_context: AGENT_LABELS.event_context,
+  market_context: AGENT_LABELS.market_context, focus_response: AGENT_LABELS.focus_response };
 const ROLE_ORDER = ["operating_quality", "event_context", "market_context", "focus_response"];
 const STATUS = { accepted: "可追溯研究观点", pending: "待验证", excluded: "已撤回或修订" };
 const REVIEW = { challenged: "提出质疑", no_counterevidence: "本次审阅范围内未发现有效反证", unreviewed: "尚未审阅", failed: "审阅失败", verified: "决策核验通过" };
 const ACTION = { maintain: "维持", revise: "修订", withdraw: "撤回", uncertain: "尚不能回答" };
 const STANCE = { favorable: "有利", neutral: "中性", unfavorable: "不利" };
 
-// Saved limitation codes with a reader label; the code stays in the tooltip.
-const SOURCE_LIMITATIONS: Record<string, string> = { web_residue_removed: "已去除网页导航与图片残留，非逐字原文" };
-
 function Source({source}: {source: SourceEvidenceV1DTO}) {
-  const raw = source.content?.text ?? "";
+  const content = source.content;
+  const raw = content?.text ?? "";
+  const fields = content ? isRawFields(content.kind, raw) : false;
   const shown = source.evidence_id.startsWith("web.") ? cleanWebExcerpt(raw) : raw;
   return <section className="ir-source">
-    <h5>{source.source_name}</h5>
-    {source.content ? <><p>定位：{source.content.locator_label}</p><pre>{shown}</pre>
-      {shown !== raw ? <details><summary>查看保存原文</summary><pre>{raw}</pre></details> : null}</> : <p>未保存支持片段。</p>}
+    <h5 title={source.source_name}>{sourceLabel(source.source_name)}</h5>
+    {content ? <><p title={content.locator_label}>定位：{readableLocator(content.locator_label)}</p>
+      {fields ? <details><summary>原始数据</summary><pre>{JSON.stringify(JSON.parse(raw), null, 2)}</pre></details> : <><pre>{shown}</pre>
+        {shown !== raw ? <details><summary>查看保存原文</summary><pre>{raw}</pre></details> : null}</>}</> : <p>未保存支持片段。</p>}
     {source.public_url && /^https?:\/\//i.test(source.public_url) ? <a href={source.public_url} target="_blank" rel="noreferrer">打开公开来源 ↗</a> : null}
     <p className="qr-meta">资料可用时间：{source.usable_as_of ?? "未记录"}</p>
-    {source.limitations.map((text, index) => <p key={index} title={text}>{SOURCE_LIMITATIONS[text] ?? text}</p>)}
+    {sourceLimitations(source.limitations).map(row => <p key={row.text} title={row.codes.join("\n")}>{row.text}</p>)}
   </section>;
 }
 
@@ -104,7 +107,7 @@ export function InsightReader({record, role, explanation, presentation = "report
     return <button type="button" className="ir-cite" title={readableFact(evidence.text, fieldLabels)} onClick={event => openEvidence(item, label, ref, event.currentTarget)}>[{ref}]</button>;
   };
   // Plain-text fields (claims, review concerns) cannot go through Markdown inside headings.
-  const linkFacts = (text: string, item: SavedInsightDTO, label?: string) => text.split(/(\[E\d+\])/).map((part, index) => {
+  const linkFacts = (text: string, item: SavedInsightDTO, label?: string) => readableRendered(text).split(/(\[E\d+\])/).map((part, index) => {
     const node = /^\[E\d+\]$/.test(part) ? factCitation(item, label)(part.slice(1, -1)) : null;
     return node ? <Fragment key={index}>{node}</Fragment> : part;
   });
@@ -116,14 +119,14 @@ export function InsightReader({record, role, explanation, presentation = "report
       <div className="ir-insight-meta"><span>{ROLES[item.role] ?? item.role}</span><span>{STATUS[item.status]}</span></div>
       {item.role === "focus_response" ? <p className="ir-focus-question">关注问题：{record.focus_question}</p> : null}
       <h4>{linkFacts(item.rendered.claim, item)}</h4>
-      <div className="ir-limit"><strong>反证或局限</strong><SafeMarkdown content={item.rendered.limitations} citations={factCitation(item)}/></div>
+      <div className="ir-limit"><strong>反证或局限</strong><SafeMarkdown content={readableRendered(item.rendered.limitations)} citations={factCitation(item)}/></div>
       {item.issues.length ? <p className="ir-issue">该观点存在引用、数值或资料缺口，暂不能作为总体判断依据。</p> : null}
-      <details className="ir-reasoning"><summary>查看完整推理</summary><SafeMarkdown content={item.rendered.reasoning} citations={factCitation(item)}/>
+      <details className="ir-reasoning"><summary>查看完整推理</summary><SafeMarkdown content={readableRendered(item.rendered.reasoning)} citations={factCitation(item)}/>
         {entry ? <aside className="ir-explanation"><h5>通俗解读</h5><SafeMarkdown content={entry.explanation}/><p>{entry.uncertainty}</p></aside> : null}
       </details>
       {reviews.length || responses.length ? <details className="ir-review"><summary>质疑与回应（{reviews.length + responses.length}）</summary>
-        {reviews.map((review, index) => <section key={index}><h5>{REVIEW[review.status]}</h5>{review.concern ? <p>{review.note ? linkFacts(review.concern, review.note, "查看质疑依据") : review.concern}</p> : null}<SafeMarkdown content={review.reasoning} citations={review.note ? factCitation(review.note, "查看质疑依据") : undefined}/>{review.note ? evidenceDetails(review.note, "查看质疑依据") : null}</section>)}
-        {responses.map((response, index) => <section key={index}><h5>回应：{ACTION[response.action]}</h5><SafeMarkdown content={response.reasoning} citations={factCitation(response.note, "查看回应依据")}/>{evidenceDetails(response.note, "查看回应依据")}{response.replacement_id ? <a href={`#${response.replacement_id}`}>查看修订观点</a> : null}</section>)}
+        {reviews.map((review, index) => <section key={index}><h5>{REVIEW[review.status]}</h5>{review.concern ? <p>{review.note ? linkFacts(review.concern, review.note, "查看质疑依据") : review.concern}</p> : null}<SafeMarkdown content={readableRendered(review.reasoning)} citations={review.note ? factCitation(review.note, "查看质疑依据") : undefined}/>{review.note ? evidenceDetails(review.note, "查看质疑依据") : null}</section>)}
+        {responses.map((response, index) => <section key={index}><h5>回应：{ACTION[response.action]}</h5><SafeMarkdown content={readableRendered(response.reasoning)} citations={factCitation(response.note, "查看回应依据")}/>{evidenceDetails(response.note, "查看回应依据")}{response.replacement_id ? <a href={`#${response.replacement_id}`}>查看修订观点</a> : null}</section>)}
       </details> : null}
       {evidenceDetails(item, "查看保存依据")}
     </article>;
@@ -147,7 +150,7 @@ export function InsightReader({record, role, explanation, presentation = "report
   const insightCitation = (ref: string) => {
     const target = synthesis?.reference_ids[ref];
     const item = target ? allItems.find(candidate => candidate.insight_id === target) : undefined;
-    return item ? <a className="ir-cite" href={`#${item.insight_id}`} title={`${item.rendered.claim}（${item.source_ids.length} 项来源）`}>[{ref}]</a> : null;
+    return item ? <a className="ir-cite" href={`#${item.insight_id}`} title={`${readableRendered(item.rendered.claim)}（${item.source_ids.length} 项来源）`}>[{ref}]</a> : null;
   };
   const longReasoning = synthesis ? synthesis.reasoning.length > 1000 : false;
   const referencedInsights = synthesis?.insight_ids.map(id => record.insights.find(item => item.insight_id === id)).filter(Boolean) ?? [];
@@ -156,15 +159,15 @@ export function InsightReader({record, role, explanation, presentation = "report
       {synthesis ? <>
         <header className={`ir-report-hero ir-stance-${synthesis.stance ?? "none"}`}>
           <div className="ir-report-label"><span>综合判断</span><strong className="ir-stance">{synthesis.stance === null ? "暂不评级" : STANCE[synthesis.stance]}</strong></div>
-          <SafeMarkdown content={synthesis.judgement} className="ir-judgement" citations={insightCitation}/>
+          <SafeMarkdown content={readableRendered(synthesis.judgement)} className="ir-judgement" citations={insightCitation}/>
           <footer><span>基于 {synthesis.insight_ids.length} 条可追溯 Insight · 资料截至 {record.analysis_date}</span></footer>
         </header>
         <nav className="ir-report-nav" aria-label="综合报告导航"><a href="#ir-reasoning">综合论证</a><a href="#ir-boundaries">研究边界</a><a href="#ir-specialists">专项 Insight</a></nav>
         <section className="ir-reasoning-section" id="ir-reasoning"><h3>判断依据</h3>
-          <details className="ir-longform" open={!longReasoning} data-longform><summary>{longReasoning ? "展开完整综合论证" : "综合论证"}{longReasoning ? <span>内容较长，默认收起</span> : null}</summary><SafeMarkdown content={synthesis.reasoning} citations={insightCitation}/></details>
-          {referencedInsights.length ? <div className="ir-reference-list"><h4>本判断引用的观点</h4>{referencedInsights.map((item, index) => <a key={item!.insight_id} href={`#${item!.insight_id}`}><span>{String(index + 1).padStart(2, "0")}</span>{item!.rendered.claim}</a>)}</div> : null}
+          <details className="ir-longform" open={!longReasoning} data-longform><summary>{longReasoning ? "展开完整综合论证" : "综合论证"}{longReasoning ? <span>内容较长，默认收起</span> : null}</summary><SafeMarkdown content={readableRendered(synthesis.reasoning)} citations={insightCitation}/></details>
+          {referencedInsights.length ? <div className="ir-reference-list"><h4>本判断引用的观点</h4>{referencedInsights.map((item, index) => <a key={item!.insight_id} href={`#${item!.insight_id}`}><span>{String(index + 1).padStart(2, "0")}</span>{readableRendered(item!.rendered.claim)}</a>)}</div> : null}
         </section>
-        <div className="ir-boundaries" id="ir-boundaries"><section><h3>研究限制</h3><SafeMarkdown content={synthesis.limitations} citations={insightCitation}/></section><section><h3>后续核查</h3><SafeMarkdown content={synthesis.next_check} citations={insightCitation}/></section></div>
+        <div className="ir-boundaries" id="ir-boundaries"><section><h3>研究限制</h3><SafeMarkdown content={readableRendered(synthesis.limitations)} citations={insightCitation}/></section><section><h3>后续核查</h3><SafeMarkdown content={readableRendered(synthesis.next_check)} citations={insightCitation}/></section></div>
       </> : <section className="ir-no-synthesis"><h3>暂未形成总体判断</h3><p>以下保留已保存的专项研究，不设置默认评级。</p></section>}
     </section> : null}
     {presentation === "report" && gapRows.length ? <section className="ir-gaps" aria-label="资料与流程限制"><h3>资料与流程限制</h3>
@@ -185,6 +188,6 @@ export function InsightReader({record, role, explanation, presentation = "report
       {!items.length ? <p className="ir-empty">尚未形成可读研究观点，请查看资料和执行记录。</p> : null}
       {ROLE_ORDER.map(renderGroup)}
     </section>
-    {drawer ? <EvidenceDrawer title={drawer.label} subtitle={drawer.item.rendered.claim} focus={drawer.focus} onClose={closeEvidence}>{evidenceBody(drawer.item, drawer.focus)}</EvidenceDrawer> : null}
+    {drawer ? <EvidenceDrawer title={drawer.label} subtitle={readableRendered(drawer.item.rendered.claim)} focus={drawer.focus} onClose={closeEvidence}>{evidenceBody(drawer.item, drawer.focus)}</EvidenceDrawer> : null}
   </article>;
 }

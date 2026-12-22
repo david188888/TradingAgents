@@ -84,3 +84,18 @@ describe("useRunHistory cursor navigation", () => {
   });
 
 });
+
+describe("useRunHistory active run status", () => {
+  it("refreshes once when the active run finishes while its row still shows running", async () => {
+    const running = page("active");
+    running.items[0].status = "running";
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response(running))
+      .mockResolvedValueOnce(response(page("active")));
+    const { result, rerender } = renderHook(({ terminal }) => useRunHistory({ runId: "active", terminal }),
+      { initialProps: { terminal: false } });
+    await waitFor(() => expect(result.current.runs[0]?.status).toBe("running"));
+    rerender({ terminal: true });
+    await waitFor(() => expect(result.current.runs[0]?.status).toBe("completed"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});

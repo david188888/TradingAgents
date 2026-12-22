@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { InsightReportDTO } from "../../api/contracts";
 import { InsightReader } from "./InsightReader";
 import { NativeResearchPage } from "./NativeResearchPage";
-import { formatAmount, readableFact } from "./readerNumbers";
+import { formatAmount, readableFact, readableRendered } from "./readerNumbers";
+import { sourceLabel } from "./readerSources";
 
 vi.mock("../../hooks/useReportExplanation", () => ({ useReportExplanation: () => ({response: null, error: false}) }));
 vi.mock("../../hooks/useFieldLabels", () => ({ useFieldLabels: () => ({ "income.revenue": "营业收入" }) }));
@@ -140,6 +141,12 @@ describe("Insight Reader", () => {
       .toBe("合并财务字段：报告期 2025-09-30，income.unknown_field = 1.00 元。");
     expect(readableFact("公司披露 2026-06-30（H1）净利润：本期 592085312.28，上年同期间 604489692.49 CNY；PDF 第 182 页，原表单位 元。"))
       .toBe("公司披露 2026-06-30（H1）净利润：本期 5.92 亿元，上年同期间 6.04 亿元；PDF 第 182 页，原表单位 元。");
+    expect(readableFact("公司经营披露：报告期 2026-06-30，product 分类“通信线缆”，revenue=1551939924.08，cost=1260314983.44，gross_margin_percent=18.79；代码计算毛利润（营业收入−营业成本）291624940.64 CNY，占同一product分类毛利润合计 21.3089%，不是净利润贡献；金额 CNY，百分比字段单位 %，原表见 PDF 第 24 页。"))
+      .toBe("公司经营披露：报告期 2026-06-30，分产品“通信线缆”，营业收入 15.52 亿元，营业成本 12.60 亿元，毛利率 18.79%；代码计算毛利润（营业收入−营业成本）2.92 亿元，占分产品毛利润合计 21.31%，不是净利润贡献，原表见 PDF 第 24 页。");
+    expect(readableRendered("最近保存收盘价为 002130.SZ · 2026-12-21 · 价格口径 qfq · 复权锚点 2026-12-21 · 已保存收盘价 13.8700元/股（行情观察）（002130.SZ · 2026-12-21 · 复权价口径 qfq），与区间一致（002130.SZ · 2026-12-01）"))
+      .toBe("最近保存收盘价为 002130.SZ · 2026-12-21 · 价格口径 前复权 · 复权锚点 2026-12-21 · 已保存收盘价 13.8700元/股（行情观察），与区间一致（002130.SZ · 2026-12-01）");
+    expect(readableFact("公司经营披露：报告期 2026-06-30，region 分类“海外地区”，revenue=575678120.44，prior_revenue=506862560.46，revenue_share_percent=12.37；金额 CNY，百分比字段单位 %，原表见 PDF 第 23 页。"))
+      .toBe("公司经营披露：报告期 2026-06-30，分地区“海外地区”，营业收入 5.76 亿元，上年同期营业收入 5.07 亿元，收入占比 12.37%，原表见 PDF 第 23 页。");
 
     const record = structuredClone(report);
     const raw = "合并财务明细：报告期 2025-09-30，存货（balancesheet.inventories）= 1139055150.760000 CNY。";
@@ -207,6 +214,41 @@ describe("Insight Reader", () => {
     expect(saved.open).toBe(false);
     expect(saved.querySelector("pre")?.textContent).toBe(raw);
     expect(within(dialog).getByText("已去除网页导航与图片残留，非逐字原文")).toHaveAttribute("title", "web_residue_removed");
+  });
+
+  it("names structured sources in Chinese and keeps their raw fields collapsed", () => {
+    const record = structuredClone(report);
+    const raw = '{"body_coverage":"partial","document_id":"1225495716","row":{"revenue":"1551939924.08"}}';
+    const source = record.catalogs.operating_quality.sources[0];
+    record.catalogs.operating_quality.sources[0] = {...source, source_name: "cninfo.operating_detail", content: {...source.content!, kind: "source_fields", text: raw,
+      locator_label: `2026年半年度报告 · PDF 第 24 页 · 文档 1225495716 · SHA256 ${"a".repeat(64)}`}};
+    render(<InsightReader record={record}/>);
+    fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
+    const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
+    expect(within(dialog).getByText("巨潮定期报告经营明细")).toHaveAttribute("title", "cninfo.operating_detail");
+    expect(within(dialog).getByText("定位：2026年半年度报告 · PDF 第 24 页")).toBeInTheDocument();
+    const details = within(dialog).getByText("原始数据").closest("details")!;
+    expect(details.open).toBe(false);
+    expect(JSON.parse(details.querySelector("pre")!.textContent!)).toEqual(JSON.parse(raw));
+    expect(sourceLabel("web.xueqiu.com")).toBe("网页 · xueqiu.com");
+    expect(sourceLabel("cninfo.numeric_row.v2")).toBe("巨潮定期报告数值行");
+  });
+
+  it("labels source limitations in Chinese and hides internal routing tags", () => {
+    const record = structuredClone(report);
+    record.catalogs.operating_quality.sources[0].limitations = ["source_reported_not_independently_verified", "selected_web_excerpt",
+      "native_dimension:operating_quality", "web_capability:context", "provider_date_estimate",
+      "announcement_list_title_not_body_or_implementation_proof", "official_numeric_layout_not_admitted", "unknown_new_code"];
+    render(<InsightReader record={record}/>);
+    fireEvent.click(screen.getByRole("button", {name: "查看保存依据（1 项来源）"}));
+    const dialog = screen.getByRole("dialog", {name: "查看保存依据"});
+    expect(within(dialog).getByText("来源自述，未经独立核实")).toHaveAttribute("title", "source_reported_not_independently_verified");
+    expect(within(dialog).getByText("网页选段，非全文")).toBeInTheDocument();
+    expect(within(dialog).getByText("发布日期为搜索服务估计")).toBeInTheDocument();
+    expect(within(dialog).getByText("仅为公告目录标题，不代表正文内容或已实施")).toBeInTheDocument();
+    expect(within(dialog).getByText("官方 PDF 中的数值表未能可靠解析，未采用其中数值")).toBeInTheDocument();
+    expect(within(dialog).getByText("其他使用限制")).toHaveAttribute("title", "unknown_new_code");
+    expect(dialog.textContent).not.toMatch(/native_dimension|web_capability|selected_web_excerpt/);
   });
 
   it("keeps superseded Insights out of the current reading flow", () => {
