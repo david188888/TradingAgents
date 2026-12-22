@@ -1,6 +1,9 @@
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { InsightReportDTO, SourceEvidenceV1DTO, ReportExplanationDTO, SavedInsightDTO } from "../../api/contracts";
 import { SafeMarkdown } from "../shared/SafeMarkdown";
 import { GAP_GROUPS, readerGaps } from "./readerGaps";
+import { BASIS, formatAmount, readableFact, readableMetadata } from "./readerNumbers";
 
 const ROLES: Record<string, string> = { operating_quality: "经营研究", event_context: "事件研究", market_context: "市场研究", focus_response: "关注点回应" };
 const ROLE_ORDER = ["operating_quality", "event_context", "market_context", "focus_response"];
@@ -19,6 +22,30 @@ function Source({source}: {source: SourceEvidenceV1DTO}) {
   </section>;
 }
 
+/** Saved evidence opens beside the report so the reading position is kept. */
+function EvidenceDrawer({title, subtitle, focus, onClose, children}: {
+  title: string; subtitle: string; focus: string | null; onClose: () => void; children: ReactNode;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus({preventScroll: true});
+    if (focus) bodyRef.current?.querySelector<HTMLElement>(`[data-ref="${focus}"]`)?.scrollIntoView?.({block: "start"});
+  }, [focus]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return createPortal(<div className="ir-drawer-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <aside className="ir-drawer" role="dialog" aria-modal="true" aria-labelledby="ir-drawer-title">
+      <header><div><h3 id="ir-drawer-title">{title}</h3><p>{subtitle}</p></div>
+        <button ref={closeRef} type="button" aria-label="关闭依据" onClick={onClose}>×</button></header>
+      <div ref={bodyRef} className="ir-drawer-body">{children}</div>
+    </aside>
+  </div>, document.body);
+}
+
 /** Structured saved fields drive the page; Markdown is only an inert presentation supplement. */
 export function InsightReader({record, role, explanation, presentation = "report"}: {
   record: InsightReportDTO; role?: string; explanation?: ReportExplanationDTO | null;
@@ -27,13 +54,38 @@ export function InsightReader({record, role, explanation, presentation = "report
   const sources = new Map(Object.values(record.catalogs).flatMap(catalog => catalog.sources).map(source => [source.evidence_id, source]));
   const numbers = new Map(Object.values(record.catalogs).flatMap(catalog => catalog.numbers).map(number => [number.anchor.anchor_id, number.anchor]));
   const facts = new Map(Object.values(record.catalogs).flatMap(catalog => catalog.evidence).map(evidence => [evidence.fact_id, evidence]));
-  const evidenceDetails = (item: SavedInsightDTO, label: string) => (
-    <details className="ir-evidence"><summary>{label}（{item.source_ids.length} 项来源）</summary>
-      {record.catalogs[item.catalog_id]?.evidence.filter(evidence => item.fact_ids.includes(evidence.fact_id)).map(evidence => <p key={evidence.ref}>{evidence.ref}：{evidence.text}</p>)}
-      {item.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : <p key={id}>来源暂不可读。</p>; })}
-      {item.numeric_ids.map(id => { const number = numbers.get(id); return number ? <section key={id} className="ir-number"><h5>{number.label}</h5><p>{number.subject} · {number.value} {number.unit}</p><p>{JSON.stringify(number.metadata)}</p><details><summary>计算与原始输入</summary><pre>{JSON.stringify(number.lineage, null, 2)}</pre></details></section> : null; })}
-    </details>
-  );
+  const [drawer, setDrawer] = useState<{item: SavedInsightDTO; label: string; focus: string | null} | null>(null);
+  const drawerTrigger = useRef<HTMLElement | null>(null);
+  const openEvidence = (item: SavedInsightDTO, label: string, focus: string | null, trigger: HTMLElement) => {
+    drawerTrigger.current = trigger;
+    setDrawer({item, label, focus});
+  };
+  const closeEvidence = () => {
+    setDrawer(null);
+    drawerTrigger.current?.focus({preventScroll: true});
+  };
+  const evidenceBody = (item: SavedInsightDTO, focus: string | null) => <>
+    {record.catalogs[item.catalog_id]?.evidence.filter(evidence => item.fact_ids.includes(evidence.fact_id)).map(evidence =>
+      <p key={evidence.ref} data-ref={evidence.ref} className={evidence.ref === focus ? "ir-fact is-focus" : "ir-fact"} title={evidence.text}>{evidence.ref}：{readableFact(evidence.text)}</p>)}
+    {item.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : <p key={id}>来源暂不可读。</p>; })}
+    {item.numeric_ids.map(id => { const number = numbers.get(id); return number ? <section key={id} className="ir-number"><h5>{number.label}</h5>
+      <p className="ir-number-value">{formatAmount(number.value, number.unit)}<span>{BASIS[number.basis]}</span></p>
+      <p className="qr-meta">{[number.subject, ...readableMetadata(number.metadata)].join(" · ")}</p>
+      <details><summary>计算细节</summary><pre>{JSON.stringify({value: number.value, unit: number.unit, metadata: number.metadata, lineage: number.lineage}, null, 2)}</pre></details></section> : null; })}
+  </>;
+  const evidenceDetails = (item: SavedInsightDTO, label: string) => <div className="ir-evidence">
+    <button type="button" className="ir-evidence-open" onClick={event => openEvidence(item, label, null, event.currentTarget)}>{label}（{item.source_ids.length} 项来源）</button>
+  </div>;
+  const factCitation = (item: SavedInsightDTO, label = "查看保存依据") => (ref: string) => {
+    const evidence = record.catalogs[item.catalog_id]?.evidence.find(candidate => candidate.ref === ref);
+    if (!evidence || !item.fact_ids.includes(evidence.fact_id)) return null;
+    return <button type="button" className="ir-cite" title={readableFact(evidence.text)} onClick={event => openEvidence(item, label, ref, event.currentTarget)}>[{ref}]</button>;
+  };
+  // Plain-text fields (claims, review concerns) cannot go through Markdown inside headings.
+  const linkFacts = (text: string, item: SavedInsightDTO, label?: string) => text.split(/(\[E\d+\])/).map((part, index) => {
+    const node = /^\[E\d+\]$/.test(part) ? factCitation(item, label)(part.slice(1, -1)) : null;
+    return node ? <Fragment key={index}>{node}</Fragment> : part;
+  });
   const renderCard = (item: SavedInsightDTO) => {
     const reviews = record.reviews.filter(review => review.target_id === item.insight_id);
     const responses = record.responses.filter(response => response.target_id === item.insight_id);
@@ -41,15 +93,15 @@ export function InsightReader({record, role, explanation, presentation = "report
     return <article className="ir-insight" key={item.insight_id} id={item.insight_id} data-status={item.status}>
       <div className="ir-insight-meta"><span>{ROLES[item.role] ?? item.role}</span><span>{STATUS[item.status]}</span></div>
       {item.role === "focus_response" ? <p className="ir-focus-question">关注问题：{record.focus_question}</p> : null}
-      <h4>{item.rendered.claim}</h4>
-      <div className="ir-limit"><strong>反证或局限</strong><SafeMarkdown content={item.rendered.limitations}/></div>
+      <h4>{linkFacts(item.rendered.claim, item)}</h4>
+      <div className="ir-limit"><strong>反证或局限</strong><SafeMarkdown content={item.rendered.limitations} citations={factCitation(item)}/></div>
       {item.issues.length ? <p className="ir-issue">该观点存在引用、数值或资料缺口，暂不能作为总体判断依据。</p> : null}
-      <details className="ir-reasoning"><summary>查看完整推理</summary><SafeMarkdown content={item.rendered.reasoning}/>
+      <details className="ir-reasoning"><summary>查看完整推理</summary><SafeMarkdown content={item.rendered.reasoning} citations={factCitation(item)}/>
         {entry ? <aside className="ir-explanation"><h5>通俗解读</h5><SafeMarkdown content={entry.explanation}/><p>{entry.uncertainty}</p></aside> : null}
       </details>
       {reviews.length || responses.length ? <details className="ir-review"><summary>质疑与回应（{reviews.length + responses.length}）</summary>
-        {reviews.map((review, index) => <section key={index}><h5>{REVIEW[review.status]}</h5>{review.concern ? <p>{review.concern}</p> : null}<SafeMarkdown content={review.reasoning}/>{review.note ? evidenceDetails(review.note, "查看质疑依据") : null}</section>)}
-        {responses.map((response, index) => <section key={index}><h5>回应：{ACTION[response.action]}</h5><SafeMarkdown content={response.reasoning}/>{evidenceDetails(response.note, "查看回应依据")}{response.replacement_id ? <a href={`#${response.replacement_id}`}>查看修订观点</a> : null}</section>)}
+        {reviews.map((review, index) => <section key={index}><h5>{REVIEW[review.status]}</h5>{review.concern ? <p>{review.note ? linkFacts(review.concern, review.note, "查看质疑依据") : review.concern}</p> : null}<SafeMarkdown content={review.reasoning} citations={review.note ? factCitation(review.note, "查看质疑依据") : undefined}/>{review.note ? evidenceDetails(review.note, "查看质疑依据") : null}</section>)}
+        {responses.map((response, index) => <section key={index}><h5>回应：{ACTION[response.action]}</h5><SafeMarkdown content={response.reasoning} citations={factCitation(response.note, "查看回应依据")}/>{evidenceDetails(response.note, "查看回应依据")}{response.replacement_id ? <a href={`#${response.replacement_id}`}>查看修订观点</a> : null}</section>)}
       </details> : null}
       {evidenceDetails(item, "查看保存依据")}
     </article>;
@@ -104,12 +156,13 @@ export function InsightReader({record, role, explanation, presentation = "report
       })}
     </section> : null}
     {presentation === "report" && record.company_basics && (!role || role === "evidence") ? <details className="ir-company"><summary><span>公司基础资料</span><strong>{record.company_basics.company_name}</strong></summary>
-      {[...record.company_basics.introduction, ...record.company_basics.fundamentals, ...record.company_basics.quantitative].map(field => <details key={field.claim_id}><summary>{field.label}</summary><p>{facts.get(field.claim_id)?.text}</p>{facts.get(field.claim_id)?.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : null; })}</details>)}
+      {[...record.company_basics.introduction, ...record.company_basics.fundamentals, ...record.company_basics.quantitative].map(field => <details key={field.claim_id}><summary>{field.label}</summary><p title={facts.get(field.claim_id)?.text}>{readableFact(facts.get(field.claim_id)?.text ?? "")}</p>{facts.get(field.claim_id)?.source_ids.map(id => { const source = sources.get(id); return source ? <Source key={id} source={source}/> : null; })}</details>)}
     </details> : null}
     <section className="ir-specialties" id={presentation === "report" ? "ir-specialists" : undefined}>
       {presentation === "report" ? <header className="ir-section-heading"><h2>专项 Insight</h2><p>有效观点优先；已撤回或修订版本单独收拢，不与报告依据混杂。</p></header> : null}
       {!items.length ? <p className="ir-empty">尚未形成可读研究观点，请查看资料和执行记录。</p> : null}
       {ROLE_ORDER.map(renderGroup)}
     </section>
+    {drawer ? <EvidenceDrawer title={drawer.label} subtitle={drawer.item.rendered.claim} focus={drawer.focus} onClose={closeEvidence}>{evidenceBody(drawer.item, drawer.focus)}</EvidenceDrawer> : null}
   </article>;
 }

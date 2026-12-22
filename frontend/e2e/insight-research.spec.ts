@@ -41,7 +41,10 @@ for (const ticker of ['600803', '600418']) {
       await expect(report.getByText('中性', {exact:true})).toHaveCount(0);
     } else await expect(report.getByText('中性', {exact:true})).toBeVisible();
     await report.getByText(/查看保存依据/).first().click();
-    await expect(report.getByText(/定位：/).first()).toBeVisible();
+    const drawer = page.getByRole('dialog', {name:'查看保存依据'});
+    await expect(drawer.getByText(/定位：/).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
     const runId = await page.locator('.native-research-page').getAttribute('data-run');
     const process = await (await request.get(`/api/runs/${runId}/reader/process`)).json();
     expect(process.workflow_version).toBe('evidence-production-v9');
