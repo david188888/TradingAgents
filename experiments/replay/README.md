@@ -9,7 +9,8 @@ contract, and the offline L0 checks in [`../course_study/eval/`](../course_study
 There are two fork boundaries, chosen with `--boundary`:
 
 - `initial` (default): identical evidence and initial specialist Insights; only review stages rerun.
-- `evidence`: identical evidence; specialists, supplement reviews and everything after them rerun.
+- `evidence`: identical evidence; specialists and everything after them rerun, by default without
+  supplements.
 
 ## Initial-insight boundary
 
@@ -40,10 +41,21 @@ that checkpoints without the key resume with. A later evidence-view version (T1.
 configuration, including Jev; set `jev_verification_enabled: false` to leave Jev out. The dry run lists
 `identity_drift`: identity fields where today's code freezes something different from the parent.
 
-### Supplements are served from the parent only
+### Supplements: off by default
 
-Specialist supplement requests never reach a network or a vendor. Each is matched against the parent's
-saved results, and a request without a match is recorded as the typed gap
+Specialist supplement requests never reach a network or a vendor. `--supplements` chooses what happens
+to them:
+
+- `off` (default): every request is recorded as the typed gap `replay_supplement_disabled:web_search` or
+  `replay_supplement_disabled:<card id>`; no cache lookup and no supplement review happen. An
+  evidence-boundary replay is therefore a no-supplement comparison: it measures specialists and the
+  review stages on the parent's initial evidence only. Supplement-related changes are not evaluated
+  with this tool for now.
+- `cached`: each request is matched exactly against the parent's saved results (below). Requests are
+  model-generated and vary between runs, so few match (1 of 25 in the first live replay), and children
+  of one parent may receive different supplements.
+
+In `cached` mode a request without a match is recorded as the typed gap
 `replay_supplement_unavailable:web_search` or `replay_supplement_unavailable:<card id>` and dispatched
 nowhere. Served results are the parent's already admitted observations, so admission rules that depend
 on the replay date do not reapply.
@@ -60,9 +72,15 @@ a title matching both or neither is not served. Matching is exact: a paraphrased
 disclosure keyword, or the same card requested by another role misses. A child can therefore receive
 fewer supplements than the parent did; compare the hit and gap counts alongside quality.
 
-Each child records every request with `hit` true or false in `replay_summary.json`
-(`supplement_replay`), in its checkpoint (`replay.web_search.round.<n>`, `replay.capability.round.<n>`),
-and as hit and gap counts in `replay_summary.md`.
+A served supplement creates a new evidence snapshot, and numeric anchor IDs include the snapshot ID. As
+in a product run, a role that is not re-reviewed keeps its Insights bound to its earlier catalog, while
+the review catalog holds only the latest anchors. The L0 check resolves each Insight's citations through
+its bound catalog ([`evaluation_catalog`](../course_study/eval/README.md#1-normalize-and-screen-one-report-l0)),
+so those citations stay valid.
+
+In both modes each child records its mode (`supplements`) and every request with `hit` true or false in
+`replay_summary.json` (`supplement_replay`), in its checkpoint (`replay.web_search.round.<n>`,
+`replay.capability.round.<n>`), and as hit and gap counts in `replay_summary.md`.
 
 ## Use
 
@@ -78,15 +96,17 @@ For the evidence boundary add `--boundary evidence`; a T1.3/T1.5 baseline matrix
 
 The dry run validates the parent and every variant, writes nothing, and prints the planned logical model
 calls per child and Audit Center stage as `[min, max]`. For the evidence boundary it adds specialist,
-repair and supplement-review calls (supplement reviews are bounded by the parent's cached results) and
-the number of cached supplement entries; its downstream stages assume the parent's count of accepted
+repair and supplement-review calls (none with supplements off; with `cached` they are bounded by the
+parent's cached results, and the number of cached supplement entries is listed); its downstream stages assume the parent's count of accepted
 initial Insights, because that count is only known after the specialists rerun. Provider retries, model fallbacks and internal
 structured-output repairs are not included. Add `--execute` to dispatch models with the configured product
 caller; this needs explicit authorization because it makes paid calls. `--repeats N` replays each variant
 N times, and `--rates` adds a cost reference from an explicit rate scenario.
 
-`--out` must be new or empty, outside `~/.tradingagents`, and separate from the parent store. The parent
-is only read. An executed replay writes:
+`--out` must be outside `~/.tradingagents`, separate from the parent store, and new or empty; it may
+already hold the `--variants` file in use unless that file has an output name listed below. An earlier
+replay is never overwritten. The parent is only read. Child runs record the parent's model provider and
+model names in `run.json`. An executed replay writes:
 
 | Path | Contents |
 | --- | --- |

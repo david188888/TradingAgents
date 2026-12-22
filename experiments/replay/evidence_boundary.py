@@ -1,9 +1,10 @@
-"""Fork a saved V9 run at its evidence boundary and serve supplements only from the parent's saved results.
+"""Fork a saved V9 run at its evidence boundary; supplements are disabled or served from the parent's results.
 
 The child reuses the parent's saved, qualified evidence record and reruns the specialists and everything
-after them. A specialist supplement request is answered from the parent's saved supplement result with the
-same cache key; any other request becomes a typed ``replay_supplement_unavailable:<kind>`` gap and nothing
-is dispatched. See ``README.md`` for the cache keys and their limits.
+after them. Nothing is ever dispatched for a specialist supplement request. With supplements ``off`` (the
+default) each request becomes a typed ``replay_supplement_disabled:<kind>`` gap. With ``cached`` a request is
+answered from the parent's saved supplement result with the same cache key, and any other request becomes a
+typed ``replay_supplement_unavailable:<kind>`` gap. See ``README.md`` for the cache keys and their limits.
 """
 
 from __future__ import annotations
@@ -52,6 +53,8 @@ EVIDENCE_VARIANT_FIELDS = PRODUCT_VARIANT_FIELDS | {'insight_experiment'}
 # product default (scoped repair); null selects the legacy repair prompt kept for older checkpoints.
 REPAIR_POLICY_FIELD = 'insight_repair_policy'
 UNAVAILABLE = 'replay_supplement_unavailable:'
+DISABLED = 'replay_supplement_disabled:'
+SUPPLEMENT_MODES = ('off', 'cached')
 
 
 def search_key(role, question):
@@ -240,13 +243,14 @@ def seed_child(observer, fork, identity):
 class SupplementReplay:
     """Drop-in for the runner's two supplement collectors; the ``log`` lists every hit and gap."""
     fork: EvidenceFork
+    mode: str = 'off'
     log: list = field(default_factory=list)
 
     def _serve(self, kind, round_id, role, query, key, entry, observations, gaps):
         self.log.append({'kind': kind, 'round': round_id, 'role': role, 'query': query, 'hit': entry is not None,
                          **({'parent': entry['parent'], 'observations': len(entry['observations'])} if entry else {})})
         if entry is None:
-            gaps.append(UNAVAILABLE + key)
+            gaps.append((DISABLED if self.mode == 'off' else UNAVAILABLE) + key)
             return
         observations.update(entry['observations'])
         gaps.extend(entry['gaps'])
@@ -271,7 +275,8 @@ class SupplementReplay:
         for role, values in questions.items():
             for question in values:
                 self._serve('web_search', round_id, role, question, 'web_search',
-                            self.fork.search.get(search_key(role, question)), observations, gaps)
+                            self.fork.search.get(search_key(role, question)) if self.mode == 'cached' else None,
+                            observations, gaps)
         return self._admit(record, observations, gaps, ledger=ledger, kind='web_search', round_id=round_id, revise=True)
 
     def capability(self, record, requests, *, ledger, ensure_active, round_id, session=None,
@@ -280,15 +285,16 @@ class SupplementReplay:
         for role, values in requests.items():
             for value in values:
                 self._serve('capability', round_id, role, value, value['capability_id'],
-                            self.fork.capability.get(capability_key(role, value)), observations, gaps)
+                            self.fork.capability.get(capability_key(role, value)) if self.mode == 'cached' else None,
+                            observations, gaps)
         return self._admit(record, observations, gaps, ledger=ledger, kind='capability', round_id=round_id,
                            revise=False)
 
 
-def planned_upstream_calls(fork, identity):
-    """Specialist, repair and supplement-review calls as (min, max); supplements need a cached delta."""
+def planned_upstream_calls(fork, identity, supplements):
+    """Specialist, repair and supplement-review calls as (min, max); a review needs a cached delta."""
     roles = len(fork.evidence_roles)
     rounds = 2 if identity['insight_context_policy'] == EXPERIMENTAL_INSIGHT_CONTEXT_POLICY else 3
-    reviewed = len(fork.cached_roles() & set(fork.evidence_roles))
+    reviewed = len(fork.cached_roles() & set(fork.evidence_roles)) if supplements == 'cached' else 0
     return {'initial_research': (roles, roles), 'repair': (0, roles),
             'supplement_review': (0, min(rounds, fork.cached_entries()) * reviewed)}

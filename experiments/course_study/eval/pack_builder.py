@@ -14,7 +14,7 @@ from tradingagents.research.numeric_catalog import render_numeric_anchor
 from tradingagents.runtime.research_checkpoint import load_checkpoint
 from tradingagents.runtime.store import RunStore
 
-from .normalize import normalize_report
+from .normalize import evaluation_catalog, normalize_report
 from .schemas import EvidenceBundle, NormalizedReport
 
 ROLES = ('operating_quality', 'event_context', 'market_context')
@@ -78,7 +78,7 @@ def load_reports(registry: dict):
             native = InsightReport.model_validate_json(Path(entry['report']).read_text(encoding='utf-8'))
             report = normalize_report('tradingagents', native, anon_id='RPT-000',
                                       company_name=entry.get('company_name') or entry['ticker'])
-            evidence = EvidenceBundle(merged=native.catalogs['review'])
+            evidence = EvidenceBundle(merged=evaluation_catalog(native))
             native_report = native
         else:
             source = Path(entry['report']).read_text(encoding='utf-8')

@@ -12,7 +12,7 @@ from pathlib import Path
 from tradingagents.agents.schemas._insight import InsightCatalog, InsightReport
 from tradingagents.research.numeric_catalog import render_numeric_anchor
 
-from .normalize import REF, normalize_report
+from .normalize import REF, evaluation_catalog, normalize_report
 from .schemas import (
     SECTION_TITLES,
     CostMetrics,
@@ -222,7 +222,7 @@ def main():
         report = normalize_report(
             "tradingagents", native, anon_id=args.anon_id, company_name=args.company_name
         )
-        evidence = EvidenceBundle(merged=native.catalogs["review"])
+        evidence = EvidenceBundle(merged=evaluation_catalog(native))
         metrics = read_cost_metrics(
             native.run_id,
             json.loads(args.usage.read_text()) if args.usage else {},

@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 
 from experiments.course_study.eval.l0_rules import evaluate_l0, read_cost_metrics
-from experiments.course_study.eval.normalize import normalize_report
+from experiments.course_study.eval.normalize import evaluation_catalog, normalize_report
 from experiments.course_study.eval.schemas import SECTION_TITLES, EvidenceBundle, NormalizedReport
 from tradingagents.agents.schemas._insight import (
     EvidenceCard,
@@ -255,7 +255,9 @@ def test_exact_host_display_rounding_does_not_fail_traceability(report):
     assert result.numeric_matched == 1 and result.unmatched_numbers == ("-0.32亿元",)
 
 
-def test_missing_native_anchor_is_not_replaced_by_same_alias(report):
+def test_anchor_of_older_bound_catalog_is_valid_and_not_replaced_by_same_alias(report):
+    # After a supplement the review catalog holds new-snapshot anchors; an Insight that was not re-reviewed
+    # stays bound to its older catalog, whose anchor is a valid citation under a fresh evaluation ref.
     review = report.catalogs["review"]
     other = review.numbers[0].model_copy(
         update={
@@ -268,8 +270,26 @@ def test_missing_native_anchor_is_not_replaced_by_same_alias(report):
     normalized = normalize_report(
         "tradingagents", historical, anon_id="RPT-001", company_name="某公司"
     )
-    assert "[N0]" in normalized.sections[1] and "[N1]" not in normalized.sections[1]
-    assert evaluate_l0(normalized, EvidenceBundle(merged=merged)).invalid_citations == ("N0",)
+    assert "[N2]" in normalized.sections[1] and "[N1]" not in normalized.sections[1]
+    catalog = evaluation_catalog(historical)
+    assert [(n.ref, n.anchor.anchor_id) for n in catalog.numbers] == [("N1", "other-anchor"), ("N2", "n1")]
+    assert evaluate_l0(normalized, EvidenceBundle(merged=catalog)).invalid_citations == ()
+    # Before the fix only the review catalog was checked, so the same citation was invalid.
+    assert evaluate_l0(normalized, EvidenceBundle(merged=merged)).invalid_citations == ("N2",)
+
+
+def test_anchor_unknown_to_the_bound_catalog_is_still_invalid(report):
+    saved = report.insights[0]
+    unknown = saved.model_copy(
+        update={
+            "proposal": saved.proposal.model_copy(update={"claim": "营收为[N9]。"}),
+            "numeric_ids": ("n1", "missing-anchor"),
+        }
+    )
+    broken = report.model_copy(update={"insights": (unknown, *report.insights[1:])})
+    normalized = normalize_report("tradingagents", broken, anon_id="RPT-001", company_name="某公司")
+    result = evaluate_l0(normalized, EvidenceBundle(merged=evaluation_catalog(broken)))
+    assert result.invalid_citations == ("N0",)
 
 
 from experiments.course_study.eval import aggregate as agg  # noqa: E402
