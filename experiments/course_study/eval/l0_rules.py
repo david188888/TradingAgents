@@ -25,17 +25,28 @@ from .schemas import (
 _DATE = re.compile(
     r"(?<!\d)(?P<year>20\d{2}|19\d{2})(?:"
     r"[-年](?P<month>\d{1,2})[-月](?P<day>\d{1,2})(?:日)?(?!\d)"
-    r"|\s*Q(?P<quarter>[1-4])(?!\d)"
-    r"|\s*年?\s*(?P<report>年度报告|年报|半年报|中报|一季报|二季报|三季报|四季报|第?[一二三四1234]季度(?:报告)?))",
+    # Report or document names: the document cannot exist before its period ends.
+    r"|\s*年?\s*(?P<report>半年度报告|年度报告|半年报|年报|中报|[一二三四1-4]季报|第?[一二三四1-4]季度报告|Q[1-4]\s*(?:季报|报告|report))"
+    # Period mentions: a period containing the cutoff is the current period.
+    r"|\s*年?\s*(?P<period>第?[一二三四1-4]季度|上半年|下半年|全年|Q[1-4](?!\d)))",
     re.I,
 )
-_PERIOD_END = ((3, 31), (6, 30), (9, 30), (12, 31))
-# Annual and half-year reports cover the year from January; quarters start at their first month.
-_FROM_JANUARY = frozenset(("年度报告", "年报", "半年报", "中报"))
-_REPORT_PERIOD = dict.fromkeys(("年度报告", "年报", "四季报", "四季度", "4季度"), 4)
-_REPORT_PERIOD.update(dict.fromkeys(("半年报", "中报", "二季报", "二季度", "2季度"), 2))
-_REPORT_PERIOD.update(dict.fromkeys(("一季报", "一季度", "1季度"), 1))
-_REPORT_PERIOD.update(dict.fromkeys(("三季报", "三季度", "3季度"), 3))
+_QUARTERS = {"一": 1, "二": 2, "三": 3, "四": 4, "1": 1, "2": 2, "3": 3, "4": 4}
+
+
+def _period_span(year: int, label: str) -> tuple[date, date]:
+    """First and last day of a named report or period."""
+    if label in {"年度报告", "年报", "全年"}:
+        return date(year, 1, 1), date(year, 12, 31)
+    if label in {"半年度报告", "半年报", "中报", "上半年"}:
+        return date(year, 1, 1), date(year, 6, 30)
+    if label == "下半年":
+        return date(year, 7, 1), date(year, 12, 31)
+    quarter = _QUARTERS[re.search(r"[一二三四1-4]", label)[0]]
+    ends = ((3, 31), (6, 30), (9, 30), (12, 31))
+    return date(year, 3 * quarter - 2, 1), date(year, *ends[quarter - 1])
+
+
 _NUM = r"[+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _VAL = r"(?:P\s*/?\s*[EB]|市盈率|市净率)"
 _NUMERIC = re.compile(
@@ -74,15 +85,16 @@ def _date_flags(section: int, text: str, cutoff: date):
             except ValueError:
                 continue  # malformed date is not evidence of a future date
             kind = "absolute_date"
+        elif match["report"]:
+            # A report is flagged when its period ends after the cutoff: it cannot exist yet.
+            candidate = _period_span(year, match["report"].upper())[1]
+            kind = "report_period"
         else:
-            label = (match["report"] or "").removeprefix("第").replace("季度报告", "季度")
-            quarter = int(match["quarter"]) if match["quarter"] else _REPORT_PERIOD[label]
-            candidate = date(year, *_PERIOD_END[quarter - 1])
-            kind = "report_period" if match["report"] else "quarter"
-            # A period that contains the cutoff is the current period, not a future one: only a
-            # period starting after the cutoff is a leak.
-            if date(year, 1 if label in _FROM_JANUARY else 3 * quarter - 2, 1) <= cutoff:
+            # A period is flagged only when it starts after the cutoff.
+            begin, candidate = _period_span(year, match["period"].upper())
+            if begin <= cutoff:
                 continue
+            kind = "period"
         if candidate > cutoff:
             yield DateFlag(section=section, text=match[0], kind=kind, date_or_period_end=candidate)
 
