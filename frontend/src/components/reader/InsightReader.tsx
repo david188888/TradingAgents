@@ -29,17 +29,30 @@ function EvidenceDrawer({title, subtitle, focus, onClose, children}: {
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   useEffect(() => {
     closeRef.current?.focus({preventScroll: true});
     if (focus) bodyRef.current?.querySelector<HTMLElement>(`[data-ref="${focus}"]`)?.scrollIntoView?.({block: "start"});
   }, [focus]);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.stopPropagation(); onClose(); return; }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      // Keep Tab and Shift+Tab cycling inside the open drawer.
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), summary, [tabindex]:not([tabindex='-1'])")];
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const outside = !dialogRef.current.contains(active);
+      if (event.shiftKey ? outside || active === first : outside || active === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return createPortal(<div className="ir-drawer-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <aside className="ir-drawer" role="dialog" aria-modal="true" aria-labelledby="ir-drawer-title">
+    <aside ref={dialogRef} className="ir-drawer" role="dialog" aria-modal="true" aria-labelledby="ir-drawer-title">
       <header><div><h3 id="ir-drawer-title">{title}</h3><p>{subtitle}</p></div>
         <button ref={closeRef} type="button" aria-label="关闭依据" onClick={onClose}>×</button></header>
       <div ref={bodyRef} className="ir-drawer-body">{children}</div>

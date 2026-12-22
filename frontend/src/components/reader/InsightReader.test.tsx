@@ -178,7 +178,13 @@ describe("Insight Reader", () => {
     fireEvent.click(cite);
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("E1：披露事实")).toHaveClass("is-focus");
-    expect(within(dialog).getByRole("button", {name: "关闭依据"})).toHaveFocus();
+    const close = within(dialog).getByRole("button", {name: "关闭依据"});
+    expect(close).toHaveFocus();
+    const link = within(dialog).getByRole("link", {name: "打开公开来源 ↗"});
+    fireEvent.keyDown(document, {key: "Tab", shiftKey: true});
+    expect(link).toHaveFocus();
+    fireEvent.keyDown(document, {key: "Tab"});
+    expect(close).toHaveFocus();
     fireEvent.keyDown(document, {key: "Escape"});
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(cite).toHaveFocus();

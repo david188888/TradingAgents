@@ -43,6 +43,8 @@ for (const ticker of ['600803', '600418']) {
     await report.getByText(/查看保存依据/).first().click();
     const drawer = page.getByRole('dialog', {name:'查看保存依据'});
     await expect(drawer.getByText(/定位：/).first()).toBeVisible();
+    await page.keyboard.press('Shift+Tab');
+    expect(await drawer.evaluate(element => element.contains(document.activeElement))).toBeTruthy();
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
     // Opening a saved run folds only the configuration; history stays available.
