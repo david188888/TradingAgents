@@ -12,6 +12,7 @@ from urllib.parse import quote
 from tradingagents.observability.events import PersistedEvent
 from tradingagents.observability.redaction import redact_recursive
 from tradingagents.observability.roles import roles_for_profile
+from tradingagents.runtime.report_explanation import read_explanation_job
 from tradingagents.runtime.research_checkpoint import load_checkpoint
 from tradingagents.runtime.run_models import RunSnapshot
 from tradingagents.runtime.store import RunStore
@@ -23,6 +24,7 @@ from .audit_models import (
     AuditCounts,
     AuditDetailDTO,
     AuditFact,
+    AuditModelUsage,
     AuditPromptConfigSummary,
     AuditRoleSummary,
     AuditRunSummary,
@@ -31,6 +33,8 @@ from .audit_models import (
     AuditStageSummary,
     AuditSummaryDTO,
     AuditToolSummary,
+    AuditUsageMetric,
+    AuditUsageRow,
 )
 from .reader_process_projection import native_counts
 
@@ -40,6 +44,14 @@ def _audit_checkpoint(store, run_id, sequence):
         return load_checkpoint(store, run_id, through=sequence)
     except Exception:
         return None
+
+
+def _audit_explanation(store, run_id):
+    try:
+        return read_explanation_job(store, run_id)
+    except Exception:
+        return None
+
 
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "interrupted"})
 INLINE_LIMIT_BYTES = 256 * 1024
@@ -369,6 +381,96 @@ def _duration_ms(snapshot: RunSnapshot) -> int | None:
     return max(0, round((end - start).total_seconds() * 1000))
 
 
+_USAGE_LABELS = {
+    "initial_research": "初次专项研究",
+    "supplement_review": "补证后专项复核",
+    "decision_verification": "决策核验",
+    "challenge_response": "质疑与回应",
+    "synthesis": "综合判断",
+    "repair": "修复",
+    "focus_response": "关注点回应",
+}
+
+
+def _usage_stage(phase: str) -> str:
+    # ``phase`` is ``insight.<stage>.<phase>`` without the prefix (see InsightModelCaller).
+    if phase.endswith(".repair"):
+        return "repair"
+    if phase.startswith("jev_verify."):
+        return "decision_verification"
+    if phase.startswith(("challenge.", "response_")):
+        return "challenge_response"
+    if phase.startswith("synthesis."):
+        return "synthesis"
+    if phase.startswith("focus_response."):
+        return "focus_response"
+    return "supplement_review" if ".supplement_" in phase else "initial_research"
+
+
+def _counter(value: Any) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _usage_row(stage_id: str, label: str, attempts: list[dict[str, Any]]) -> AuditUsageRow:
+    def metric(key: str) -> AuditUsageMetric:
+        known = [row[key] for row in attempts if row[key] is not None]
+        return AuditUsageMetric(value=sum(known) if known else None, known_attempts=len(known))
+
+    return AuditUsageRow(
+        stage_id=stage_id, label=label, calls=len(attempts),
+        failed_calls=sum(row["outcome"] == "failed" for row in attempts),
+        input_tokens=metric("input_tokens"), output_tokens=metric("output_tokens"),
+        cached_tokens=metric("cached_tokens"), elapsed_ms=metric("elapsed_ms"),
+    )
+
+
+def _model_usage(checkpoint, explanation) -> AuditModelUsage | None:
+    """Per-stage dispatched model attempts; mirrors ``scripts/summarize_v9_usage.py`` counting.
+
+    A counter the provider did not report stays unknown and is never added as zero.
+    """
+    if checkpoint is None and explanation is None:
+        return None
+    stages, total = (), None
+    if checkpoint is not None:
+        saved_usage = checkpoint.get("insight.model_usage") or {}
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for record in checkpoint["records"]:
+            logical = record["logical_call_id"]
+            if not record.get("dispatched_at") or not logical.startswith("insight.") or logical.startswith("insight.search."):
+                continue
+            phase = logical.removeprefix("insight.")
+            reported = saved_usage.get(phase) or {}
+            cached = record.get("cached_tokens")
+            if cached is None:
+                cached = reported.get("cached_tokens")
+            if cached is None:
+                cached = (reported.get("input_token_details") or {}).get("cache_read")
+            elapsed = _counter(record.get("duration_ms"))
+            if elapsed is None and record.get("settled_at"):
+                elapsed = max(0, round((datetime.fromisoformat(record["settled_at"])
+                                        - datetime.fromisoformat(record["dispatched_at"])).total_seconds() * 1000))
+            grouped[_usage_stage(phase)].append({
+                "outcome": record.get("outcome"),
+                "input_tokens": _counter(record.get("input_tokens") if record.get("input_tokens") is not None
+                                         else reported.get("input_tokens")),
+                "output_tokens": _counter(record.get("output_tokens") if record.get("output_tokens") is not None
+                                          else reported.get("output_tokens")),
+                "cached_tokens": _counter(cached),
+                "elapsed_ms": elapsed,
+            })
+        stages = tuple(_usage_row(key, label, grouped[key]) for key, label in _USAGE_LABELS.items() if grouped[key])
+        total = _usage_row("research_total", "研究合计", [row for rows in grouped.values() for row in rows])
+    explained = None
+    if explanation is not None:
+        # Explanation attempts record no settle time or cache counters: those stay unknown.
+        explained = _usage_row("plain_explanation", "通俗解读", [
+            {"outcome": a.outcome, "input_tokens": a.input_tokens, "output_tokens": a.output_tokens,
+             "cached_tokens": None, "elapsed_ms": None}
+            for a in explanation.attempts if a.dispatched_at is not None])
+    return AuditModelUsage(stages=stages, research_total=total, explanation=explained)
+
+
 def _data_quality(snapshot: RunSnapshot) -> str:
     statuses = {str(item.get("status")) for item in snapshot.degraded_data_sources}
     if "unavailable" in statuses or "degraded" in statuses:
@@ -380,6 +482,7 @@ def _build_summary(
     snapshot: RunSnapshot,
     events: list[PersistedEvent],
     checkpoint=None,
+    explanation=None,
 ) -> AuditSummaryDTO:
     artifacts = _artifact_index(events)
     prompt_index = _input_index(events, artifacts, "input.prompt_snapshot")
@@ -436,6 +539,7 @@ def _build_summary(
             turns=None,
             model_calls=native_counts(checkpoint).sdk_total.value,
             native_counts=native_counts(checkpoint) if profile == "evidence_v1" else None,
+            model_usage=_model_usage(checkpoint, explanation),
             tool_calls=len(tools),
             artifacts=len(artifact_summaries),
             prompts=len(prompts),
@@ -463,7 +567,9 @@ def _terminal_snapshot(store: RunStore, run_id: str) -> RunSnapshot:
 def project_audit_summary(store: RunStore, run_id: str) -> dict[str, Any]:
     snapshot = _terminal_snapshot(store, run_id)
     try:
-        summary = _build_summary(snapshot, store.read_events(run_id, through=snapshot.latest_sequence), _audit_checkpoint(store, run_id, snapshot.latest_sequence))
+        summary = _build_summary(snapshot, store.read_events(run_id, through=snapshot.latest_sequence),
+                                 _audit_checkpoint(store, run_id, snapshot.latest_sequence),
+                                 _audit_explanation(store, run_id))
     except Exception:  # noqa: BLE001 - the public envelope hides storage details
         summary = _unavailable_summary(snapshot)
     return summary.model_dump(mode="json")

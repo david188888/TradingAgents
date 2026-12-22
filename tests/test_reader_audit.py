@@ -391,6 +391,8 @@ def test_audit_summary_is_terminal_only_and_contains_no_raw_content(tmp_path) ->
         assert forbidden not in serialized
     private = next(item for item in payload["artifacts"] if item["item_id"] == artifacts["private"])
     assert private["content_exposure"] == "prohibited"
+    # Without a saved research ledger or explanation job, usage stays "not recorded".
+    assert payload["counts"]["model_usage"] is None
 
 
 def test_running_run_returns_typed_terminal_guard(tmp_path) -> None:
@@ -603,3 +605,73 @@ def test_summary_contract_is_closed_recursively(tmp_path) -> None:
                 walk(nested)
 
     walk(payload)
+
+
+def _ledger_record(logical, *, outcome="ok", dispatched="2026-08-11T01:00:00+00:00",
+                   settled="2026-08-11T01:00:02.500000+00:00", **usage):
+    return {"logical_call_id": logical, "attempt_id": logical, "bucket": "main_analysis",
+            "stage": "native.x", "outcome": outcome, "dispatched_at": dispatched,
+            "settled_at": settled, "duration_ms": None, **usage}
+
+
+def test_model_usage_groups_attempts_and_keeps_missing_usage_unknown() -> None:
+    from types import SimpleNamespace
+
+    from scripts.summarize_v9_usage import summarize
+    from tradingagents.web.audit_projection import _model_usage
+
+    checkpoint = {
+        "run_id": RUN_ID,
+        "records": [
+            _ledger_record("insight.operating_quality.main", input_tokens=1000, output_tokens=100, cached_tokens=400),
+            # Failed with usage only in the legacy model_usage map.
+            _ledger_record("insight.event_context.main", outcome="failed"),
+            # Dispatched, never settled: usage and elapsed time are unknown.
+            _ledger_record("insight.market_context.main", outcome="unknown", settled=None),
+            _ledger_record("insight.market_context.supplement_1", input_tokens=50, output_tokens=5),
+            _ledger_record("insight.jev_verify.I1", input_tokens=30, output_tokens=3),
+            _ledger_record("insight.challenge.main", input_tokens=200, output_tokens=20, cached_tokens=0),
+            _ledger_record("insight.response_market_context.main", input_tokens=10, output_tokens=1),
+            _ledger_record("insight.synthesis.main", input_tokens=300, output_tokens=30),
+            _ledger_record("insight.synthesis.repair", input_tokens=40, output_tokens=4),
+            _ledger_record("insight.focus_response.main", dispatched=None, settled=None),
+            _ledger_record("insight.search.round.1"),
+            _ledger_record("capability.batch.x"),
+        ],
+        "insight.model_usage": {"event_context.main": {
+            "input_tokens": 3000, "output_tokens": 200, "input_token_details": {"cache_read": 100}}},
+    }
+    explanation = SimpleNamespace(attempts=(
+        SimpleNamespace(dispatched_at="t", outcome="received", input_tokens=70, output_tokens=7),
+        SimpleNamespace(dispatched_at="t", outcome="failed", input_tokens=None, output_tokens=None),
+        SimpleNamespace(dispatched_at=None, outcome="reserved", input_tokens=None, output_tokens=None),
+    ))
+
+    usage = _model_usage(checkpoint, explanation)
+    rows = {row.stage_id: row for row in usage.stages}
+    assert list(rows) == ["initial_research", "supplement_review", "decision_verification",
+                          "challenge_response", "synthesis", "repair"]
+    initial = rows["initial_research"]
+    assert (initial.calls, initial.failed_calls) == (3, 1)
+    assert initial.input_tokens.model_dump() == {"value": 4000, "known_attempts": 2}
+    assert initial.cached_tokens.model_dump() == {"value": 500, "known_attempts": 2}
+    assert initial.elapsed_ms.model_dump() == {"value": 5000, "known_attempts": 2}
+    assert rows["challenge_response"].calls == 2
+    assert rows["challenge_response"].cached_tokens.model_dump() == {"value": 0, "known_attempts": 1}
+    assert rows["decision_verification"].cached_tokens.model_dump() == {"value": None, "known_attempts": 0}
+
+    total = usage.research_total
+    assert total.calls == 9
+    assert total.input_tokens.model_dump() == {"value": 4630, "known_attempts": 8}
+    # Matches the offline usage script; it reports Jev attempts separately.
+    script = summarize(checkpoint, {"models": {}})
+    assert total.calls == script["dispatched_insight_attempts"] + script["jev"]["jev_attempts"]
+    assert total.input_tokens.value == (script["usage"]["input_tokens"]["known_tokens"]
+                                        + script["jev"]["jev_usage_tokens"]["input_tokens"]["known_tokens"])
+    assert total.cached_tokens.value == script["usage"]["cached_tokens"]["known_tokens"]
+
+    assert usage.explanation.calls == 2 and usage.explanation.failed_calls == 1
+    assert usage.explanation.input_tokens.model_dump() == {"value": 70, "known_attempts": 1}
+    assert usage.explanation.elapsed_ms.value is None
+    assert _model_usage(None, None) is None
+    assert _model_usage(None, explanation).research_total is None

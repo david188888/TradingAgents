@@ -15,6 +15,11 @@ export function AuditResearchOverview({ summary, process, response, loading, err
   const record = response?.state === "insight_ready" ? response.record : null;
   const failed = process?.roles.filter(role => ["failed", "cancelled", "interrupted"].includes(role.status)) ?? [];
   const hasReport = record !== null;
+  // Effective = accepted and not superseded; revised or withdrawn versions are history.
+  const superseded = new Set(record?.superseded_ids ?? []);
+  const effective = record?.insights.filter(item => item.status === "accepted" && !superseded.has(item.insight_id)).length ?? 0;
+  const historical = record?.insights.filter(item => item.status === "excluded" || superseded.has(item.insight_id)).length ?? 0;
+  const pending = (record?.insights.length ?? 0) - effective - historical;
   const unknowns: {claim_id: string; statement: string}[] = [];
   const missingPublication = response?.state === "unavailable" && ["not_published", "publication_failed"].includes(response.reason_code);
   const resultTitle = record ? "已发布研究报告" : summary.counts.reports > 0 ? "已保存报告，当前研究正文未能核验" : missingPublication ? "本次未发布研究报告" : loading ? "正在核对研究结果…" : response ? "研究记录未通过读取核验" : "研究结果暂时无法核验";
@@ -23,7 +28,7 @@ export function AuditResearchOverview({ summary, process, response, loading, err
       <span className="eyebrow">{summary.run.ticker} · 研究检查</span>
       <h4>{resultTitle}</h4>
       <p>{hasReport ? "请回到报告核对依据与限制；技术记录完整不代表研究判断可靠。" : missingPublication ? "当前没有可供判断这家公司的最终结论。已保存的过程记录不等于已通过核验的研究成果。" : "当前无法核验研究正文是否可用，请重新读取研究检查。不能把读取失败解释成没有报告。"}</p>
-      {record ? <p>已发布记录包含 {record.insights.length} 项观点、{record.reviews.length} 条审阅；数量不代表覆盖充分。</p> : null}
+      {record ? <p>已发布记录包含 {effective} 项有效观点{historical ? `（另有 ${historical} 项已修订或撤回的历史版本）` : ""}{pending ? `、${pending} 项待验证观点` : ""}、{record.reviews.length} 条审阅；数量不代表覆盖充分。</p> : null}
     </section>
     {error ? <p role="status">部分研究检查暂时无法读取。<button onClick={onRetry}>重新读取研究检查</button></p> : null}
     <section>

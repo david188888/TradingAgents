@@ -3,6 +3,8 @@ import { countLabel } from "../../domain/readerExplanation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AuditArtifactSummaryDTO,
+  AuditModelUsageDTO,
+  AuditUsageMetricDTO,
   AuditSelectionDTO,
   AuditSummaryDTO,
 } from "../../api/contracts";
@@ -368,6 +370,7 @@ function AuditSection({
           <Count label="产物" value={summary.counts.artifacts} />
         </div>
         {summary.counts.native_counts ? <section className="audit-stage-ledger"><h4>原生调用的记录口径</h4><p>主分析预算授权：{countLabel(summary.counts.native_counts.main_budget)}；结构化修复预算授权：{countLabel(summary.counts.native_counts.repair_budget)}</p><p>SDK 主发出授权：{countLabel(summary.counts.native_counts.sdk_main)}；修复：{countLabel(summary.counts.native_counts.sdk_repair)}</p><p>SDK 合计：{countLabel(summary.counts.native_counts.sdk_total)}。授权不证明供应商接收、成功或计费。</p><p>数据能力：{countLabel(summary.counts.native_counts.data_capability)}；HTTP 尝试：{countLabel(summary.counts.native_counts.data_http)}</p><p>产物数量包括过程保存文件，不等于研究成果数量。</p></section> : null}
+        <ModelUsageTable usage={summary.counts.model_usage ?? null} />
         <section className="audit-stage-ledger">
           <h4>阶段导航</h4>
           {summary.stage_navigation.map((stage, index) => (
@@ -448,6 +451,41 @@ function AuditSection({
       </AuditSubsection>
     </div>
   );
+}
+
+function usageCell(metric: AuditUsageMetricDTO, calls: number, format: (value: number) => string): string {
+  if (calls === 0) return "—";
+  if (metric.value === null) return "未知";
+  const text = format(metric.value);
+  return metric.known_attempts < calls ? `至少 ${text}（${metric.known_attempts}/${calls} 次有记录）` : text;
+}
+
+const tokens = (value: number) => value.toLocaleString("zh-CN");
+
+function elapsed(ms: number): string {
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} 秒`;
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+
+function ModelUsageTable({ usage }: { usage: AuditModelUsageDTO | null }): JSX.Element {
+  const rows = usage ? [...usage.stages, ...(usage.research_total ? [usage.research_total] : []), ...(usage.explanation ? [usage.explanation] : [])] : [];
+  return <section className="audit-stage-ledger audit-usage">
+    <h4>模型用量（按阶段）</h4>
+    {usage?.research_total ? null : <p>此运行未保存研究调用台账，研究阶段用量未记录。</p>}
+    {rows.length ? <div className="audit-usage-scroll"><table className="data-table">
+      <thead><tr><th>阶段</th><th>调用次数</th><th>输入 Token</th><th>输出 Token</th><th>缓存命中 Token</th><th>调用耗时</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.stage_id} data-total={row.stage_id === "research_total" ? "true" : undefined}>
+        <td>{row.label}</td>
+        <td>{row.calls}{row.failed_calls ? `（失败 ${row.failed_calls}）` : ""}</td>
+        <td>{usageCell(row.input_tokens, row.calls, tokens)}</td>
+        <td>{usageCell(row.output_tokens, row.calls, tokens)}</td>
+        <td>{usageCell(row.cached_tokens, row.calls, tokens)}</td>
+        <td>{usageCell(row.elapsed_ms, row.calls, elapsed)}</td>
+      </tr>)}</tbody>
+    </table></div> : null}
+    <p>统计已发出的模型调用；供应商未报告的用量显示为“未知”，不按 0 计入。调用耗时为各次调用之和，并行执行时大于实际用时。通俗解读是发布后的独立任务，不计入研究合计。</p>
+  </section>;
 }
 
 function Count({ label, value }: { label: string; value: number | null }): JSX.Element {

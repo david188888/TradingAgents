@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuditDetailDTO, AuditSummaryDTO, ReaderProcessDTO, InsightReportDTO } from "../../api/contracts";
+import type { AuditDetailDTO, AuditSummaryDTO, AuditUsageRowDTO, ReaderProcessDTO, InsightReportDTO } from "../../api/contracts";
 import { useAuditDetail, useAuditResearch, useAuditSummary } from "../../hooks/useAudit";
 import { AuditCenter } from "./AuditCenter";
 
@@ -246,6 +246,44 @@ describe("AuditCenter", () => {
     expect(screen.getByText(/技术记录完整不代表研究判断可靠/)).toBeInTheDocument();
     expect(screen.getByText("经营研究缺少合格输出。")).toBeInTheDocument();
     expect(screen.getByText("应收账款回款仍待核查。")).toBeInTheDocument();
+  });
+
+  it("counts effective insights separately from revised history", () => {
+    const insight = (insight_id: string, status: "accepted" | "pending" | "excluded") => ({ insight_id, status }) as InsightReportDTO["insights"][number];
+    const record: InsightReportDTO = {schema_version:"insight-research-v1",construction:"native",run_id:summary.run_id,ticker:"000338.SZ",mode:"company_research",analysis_date:"2026-08-11",catalogs:{},
+      insights:[insight("i1","accepted"),insight("i2","accepted"),insight("i3","excluded"),insight("i4","accepted"),insight("i5","pending")],
+      reviews:[],responses:[],synthesis:null,gaps:[],stages:{},focus_question:null,focus_insights:[],superseded_ids:["i4"],search_requests:{}};
+    mockedResearch.mockReturnValue({process:null,record:{state:"insight_ready",schema_version:1,run_id:summary.run_id,record},loading:false,error:false,retry});
+    render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
+    expect(screen.getByText("已发布记录包含 2 项有效观点（另有 2 项已修订或撤回的历史版本）、1 项待验证观点、0 条审阅；数量不代表覆盖充分。")).toBeInTheDocument();
+  });
+
+  it("shows per-stage model usage with unknown usage never counted as zero", () => {
+    const metric = (value: number | null, known_attempts: number) => ({ value, known_attempts });
+    const row = (stage_id: AuditUsageRowDTO["stage_id"], label: string, calls: number, failed_calls: number,
+      input: [number | null, number], output: [number | null, number], cached: [number | null, number], ms: [number | null, number]): AuditUsageRowDTO => ({
+      stage_id, label, calls, failed_calls, input_tokens: metric(...input), output_tokens: metric(...output),
+      cached_tokens: metric(...cached), elapsed_ms: metric(...ms) });
+    mockedSummary.mockReturnValue({ summary: { ...summary, counts: { ...summary.counts, model_usage: {
+      stages: [
+        row("initial_research", "初次专项研究", 3, 1, [4000, 2], [300, 2], [500, 2], [5000, 2]),
+        row("decision_verification", "决策核验", 1, 0, [30, 1], [3, 1], [null, 0], [2500, 1]),
+      ],
+      research_total: row("research_total", "研究合计", 4, 1, [4030, 3], [303, 3], [500, 2], [75500, 3]),
+      explanation: row("plain_explanation", "通俗解读", 2, 1, [70, 1], [7, 1], [null, 0], [null, 0]),
+    }}}, loading: false, refreshing: false, error: null, refresh });
+    render(<AuditCenter runId={summary.run_id} open context={null} returnFocus={null} onClose={vi.fn()} />);
+    expect(screen.queryByText("模型用量（按阶段）")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /技术排查/ }));
+    const initial = screen.getByRole("row", { name: /初次专项研究/ });
+    expect(initial).toHaveTextContent("3（失败 1）");
+    expect(initial).toHaveTextContent("至少 4,000（2/3 次有记录）");
+    expect(screen.getByRole("row", { name: /决策核验/ })).toHaveTextContent("未知");
+    expect(screen.getByRole("row", { name: /研究合计/ })).toHaveTextContent("1 分 16 秒");
+    const explained = screen.getByRole("row", { name: /通俗解读/ });
+    expect(explained).toHaveTextContent("至少 70（1/2 次有记录）");
+    expect(explained).not.toHaveTextContent(/\b0 秒/);
+    expect(screen.queryByText(/研究阶段用量未记录/)).toBeNull();
   });
 
   it("does not turn an unreadable record into a missing publication", () => {
