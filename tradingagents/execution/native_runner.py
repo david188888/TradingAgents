@@ -229,9 +229,12 @@ def load_native_seed(ledger):
 
 class NativeRunner:
     def __init__(
-        self, observer, *, sources_factory=None, caller_factory=None, chatgpt_auth=None, search_session_factory=requests.Session
+        self, observer, *, sources_factory=None, caller_factory=None, chatgpt_auth=None, search_session_factory=requests.Session,
+        search_supplement=None, capability_supplement=None
     ):
         self.chatgpt_auth = chatgpt_auth
+        # Offline evaluation may substitute the two supplement collectors; product runs keep the defaults.
+        self.search_supplement, self.capability_supplement = search_supplement, capability_supplement
         self._explicit_caller = caller_factory is not None
         self.search_session_factory = search_session_factory
         self.observer, self.sources_factory, self.caller_factory = (
@@ -461,7 +464,8 @@ class NativeRunner:
         def supplement_insights(questions, round_id):
             nonlocal search_record
             from tradingagents.execution.insight_search import collect_insight_supplement
-            search_record, result = collect_insight_supplement(search_record, questions,
+            collect = self.search_supplement or collect_insight_supplement
+            search_record, result = collect(search_record, questions,
                 coordinator=coordinator, ledger=journal.ledger, round_id=round_id,
                 clean_excerpts=journal.state['identity'].get('web_excerpt_policy') == WEB_EXCERPT_POLICY)
             return result
@@ -469,8 +473,9 @@ class NativeRunner:
         def capability_insights(requests, round_id):
             nonlocal search_record
             from tradingagents.execution.insight_capability import collect_capability_supplement
+            collect = self.capability_supplement or collect_capability_supplement
             with BudgetedSession(journal.ledger, active, lambda: deadline - time.monotonic()) as session:
-                search_record, result = collect_capability_supplement(search_record, requests,
+                search_record, result = collect(search_record, requests,
                     ledger=journal.ledger, ensure_active=active, round_id=round_id, session=session,
                     available_requirements=capability_requirements_frozen)
             return result
