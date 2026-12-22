@@ -175,11 +175,10 @@ def test_l0_date_numeric_and_citation_checks(report):
         ),
     )
     l0 = evaluate_l0(candidate, EvidenceBundle(merged=report.catalogs["review"]))
+    # 2026Q4 and 2026年报 contain the cutoff: current periods, not future ones.
     assert [flag.text for flag in l0.flagged_dates] == [
         "2026-11-17",
         "2026年12月2日",
-        "2026Q4",
-        "2026年报",
         "2027年三季报",
     ]
     assert l0.numeric_mentions == 6 and l0.numeric_matched == 3
@@ -189,6 +188,26 @@ def test_l0_date_numeric_and_citation_checks(report):
         zip(SECTION_TITLES, (True, True, False, False, False), strict=True)
     )
     assert l0.cost_metrics.total_cost_cny is None
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"),
+    [
+        ("2026年四季度", []),
+        ("2026Q4", []),
+        ("2026年年报", []),
+        ("2026年第四季度报告", []),
+        ("2026年12月31日", ["2026年12月31日"]),
+        ("2027年一季度", ["2027年一季度"]),
+        ("2027年半年报", ["2027年半年报"]),
+        ("2027Q1", ["2027Q1"]),
+    ],
+)
+def test_l0_flags_only_periods_starting_after_the_cutoff(report, text, flagged):
+    candidate = NormalizedReport(**{**META, "cutoff_date": date(2026, 12, 22)}, sections=(text, "", "", "", ""))
+    l0 = evaluate_l0(candidate, EvidenceBundle(merged=report.catalogs["review"]))
+    assert [flag.text for flag in l0.flagged_dates] == flagged
+    assert l0.future_leakage_count == len(flagged)
 
 
 def test_cc_links_titles_and_empty_denominators():

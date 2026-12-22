@@ -30,6 +30,8 @@ _DATE = re.compile(
     re.I,
 )
 _PERIOD_END = ((3, 31), (6, 30), (9, 30), (12, 31))
+# Annual and half-year reports cover the year from January; quarters start at their first month.
+_FROM_JANUARY = frozenset(("年度报告", "年报", "半年报", "中报"))
 _REPORT_PERIOD = dict.fromkeys(("年度报告", "年报", "四季报", "四季度", "4季度"), 4)
 _REPORT_PERIOD.update(dict.fromkeys(("半年报", "中报", "二季报", "二季度", "2季度"), 2))
 _REPORT_PERIOD.update(dict.fromkeys(("一季报", "一季度", "1季度"), 1))
@@ -76,8 +78,11 @@ def _date_flags(section: int, text: str, cutoff: date):
             label = (match["report"] or "").removeprefix("第").replace("季度报告", "季度")
             quarter = int(match["quarter"]) if match["quarter"] else _REPORT_PERIOD[label]
             candidate = date(year, *_PERIOD_END[quarter - 1])
-            # Period end is the earliest possible date for actuals, not a disclosure date.
             kind = "report_period" if match["report"] else "quarter"
+            # A period that contains the cutoff is the current period, not a future one: only a
+            # period starting after the cutoff is a leak.
+            if date(year, 1 if label in _FROM_JANUARY else 3 * quarter - 2, 1) <= cutoff:
+                continue
         if candidate > cutoff:
             yield DateFlag(section=section, text=match[0], kind=kind, date_or_period_end=candidate)
 
