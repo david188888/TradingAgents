@@ -26,6 +26,11 @@ _ALIAS = r'(?:\[[ENI][0-9]+\]|(?<![A-Za-z0-9_])[ENI][0-9]+(?![A-Za-z0-9_]))'
 _MODEL_REFERENCE = re.compile(rf'({_ALIAS})(?:\s*[-–—~～至到]\s*({_ALIAS}))?')
 
 
+def plain_reference(ref):
+    """Read "[E1]" in an identifier field as E1; brackets are notation, not part of the alias."""
+    return ref.strip().strip('[]')
+
+
 def normalize_insight_references(text, aliases):
     """Normalize standalone model aliases in their original catalog scope."""
     def replace(match):
@@ -33,6 +38,9 @@ def normalize_insight_references(text, aliases):
         if match[2] is None:
             return f'[{start}]'
         end = match[2].strip('[]')
+        if start[0] == end[0] == 'N':
+            # "from [N3] to [N6]" compares two values; N4 and N5 are unrelated numbers.
+            return f'[{start}]{match[0][len(match[1]):-len(match[2])]}[{end}]'
         if start not in aliases or end not in aliases or start[0] != end[0]:
             raise ValueError('reference_range_invalid')
         first, last = int(start[1:]), int(end[1:])
@@ -49,6 +57,8 @@ def normalize_insight_references(text, aliases):
 _QUANTITY = re.compile(
     r'(?:[+-]?\d[\d,]*(?:\.\d+)?)\s*(?:%|％|亿元|万元|亿|万|元|美元|人民币|倍|股|吨|辆|个百分点|基点|percent|basis\s+points?|dollars?|yuan|shares?|times|million|billion)'
     r'|(?:CNY|RMB|USD|\$|￥|¥)\s*[+-]?\d', re.I)
+# "5%以上股东" names a statutory disclosure class, not a research quantity.
+_SHAREHOLDER_THRESHOLD = re.compile(r'(?<![\d.])5%以上(?=的?股东)')
 _TEXT_FIELDS = ('claim', 'reasoning', 'limitations')
 
 
@@ -115,7 +125,8 @@ def compile_insights(payload, *, catalog: InsightCatalog, role: str, revision: i
             except ValueError:
                 rejected.append(InsightRejection(index=index, code='reference_range_invalid', fields=(name,)))
                 continue
-            proposal = proposal.model_copy(update=texts)
+            proposal = proposal.model_copy(update={**texts,
+                'evidence_refs': tuple(plain_reference(ref) for ref in proposal.evidence_refs)})
         references = list(dict.fromkeys([*proposal.evidence_refs,
             *(ref for text in texts.values() for ref in _REFERENCE.findall(text))]))
         issues, fact_ids, source_ids, numeric_ids = [], [], [], []
@@ -149,7 +160,7 @@ def compile_insights(payload, *, catalog: InsightCatalog, role: str, revision: i
                      for name, value in texts.items()}
             proposal = proposal.model_copy(update=texts)
         for text in texts.values():
-            normalized = unicodedata.normalize('NFKC', _REFERENCE.sub('', text))
+            normalized = _SHAREHOLDER_THRESHOLD.sub('', unicodedata.normalize('NFKC', _REFERENCE.sub('', text)))
             if (_QUANTITY.search(normalized) or _CN_QUANTITY.search(normalized)
                     or _EN_QUANTITY.search(normalized) or '{{' in normalized or '}}' in normalized):
                 issues.append('numeric_literal_unbound')

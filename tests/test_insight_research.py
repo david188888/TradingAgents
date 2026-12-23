@@ -240,6 +240,38 @@ def test_repair_preserves_the_original_draft_even_if_it_lacks_a_required_field(t
     assert report.insights[0].proposal.claim == '毛利率下降'
 
 
+@pytest.mark.parametrize('extra, accepted', [({'search_requests': []}, True), ({'unexpected': []}, False)])
+def test_repair_reply_may_carry_empty_request_lists(tmp_path, extra, accepted):
+    _, journal, _ = setup(tmp_path)
+
+    def respond(stage, context, *, phase='main'):
+        if stage == 'operating_quality':
+            return ({'insights': [proposal(evidence_refs=['E999'])]} if phase == 'main'
+                    else {'repairs': [{'target': 0, 'proposal': proposal()}], **extra})
+        return response(stage, context, phase=phase)
+
+    report = execute(journal, respond)
+    assert (report.insights[0].status == 'accepted') is accepted
+
+
+def test_bracketed_targets_are_read_as_their_alias_and_duplicates_still_conflict(tmp_path):
+    def run(path, reply_targets):
+        _, journal, _ = setup(path)
+
+        def respond(stage, context, *, phase='main'):
+            if stage == 'challenge':
+                return {'reviews': [{'target': '[I1]', 'concern': '存在替代解释。', 'reasoning': '需要核实。', 'evidence_refs': ['[E1]']}]}
+            if stage == 'response_operating_quality':
+                return {'responses': [{'target': target, 'action': 'maintain', 'reasoning': '研究回应。',
+                                       'evidence_refs': [], 'replacement': None} for target in reply_targets]}
+            return response(stage, context, phase=phase)
+        return execute(journal, respond)
+
+    report = run(tmp_path / 'one', ['[I1]'])
+    assert report.reviews[0].status == 'challenged' and len(report.responses) == 1
+    assert run(tmp_path / 'two', ['[I1]', 'I1']).responses == ()
+
+
 def test_ambiguous_alias_range_is_repaired_without_changing_other_findings(tmp_path):
     _, journal, _ = setup(tmp_path)
 

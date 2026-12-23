@@ -8,7 +8,7 @@ import pytest
 from tradingagents.agents.schemas._evidence import SourceContentV1, SourceEvidenceV1
 from tradingagents.agents.schemas._insight import EvidenceCard, InsightCatalog, NumericReference
 from tradingagents.agents.schemas._numeric_narrative import NumericAnchorV1
-from tradingagents.research.insights import compile_insights
+from tradingagents.research.insights import compile_insights, normalize_insight_references
 
 
 def catalog():
@@ -138,3 +138,27 @@ def test_capability_request_contract_is_closed_and_host_owns_ticker():
 @pytest.mark.parametrize('text', ['收入10亿 [E1]。', '收入10 dollars [E1]。', '增长10 basis points [E1]。'])
 def test_explicit_quantity_units_cannot_escape_numeric_binding(text):
     assert compile_one(reasoning=text).status == 'pending'
+
+
+def test_numeric_tokens_joined_by_a_range_word_stay_two_values():
+    aliases = {'N3', 'N4', 'N5', 'N6', 'E1', 'E2', 'E3'}
+    assert normalize_insight_references('从[N3]到[N6]，由 N6 至 N3', aliases) == '从[N3]到[N6]，由 [N6] 至 [N3]'
+    assert normalize_insight_references('[E1]-[E3]', aliases) == '[E1]、[E2]、[E3]'
+
+
+def test_bracketed_evidence_refs_resolve_and_unknown_ones_stay_pending():
+    def compiled(refs):
+        return compile_insights({'insights': [proposal(evidence_refs=refs)]}, catalog=catalog(),
+                                role='operating_quality', normalize_refs=True).items[0]
+
+    assert compiled(['[E1]', 'E2']).status == 'accepted'
+    assert compiled(['[E1]', 'E2']).proposal.evidence_refs == ('E1', 'E2')
+    assert compiled(['[E999]']).issues == ('reference_unknown',)
+
+
+@pytest.mark.parametrize('text,accepted', [
+    ('不能归结为单一成本项。', True), ('持股5%以上股东延续协议。', True), ('合计持股 5％以上的股东。', True),
+    ('海外收入占比约一成。', False), ('持股15%以上股东。', False), ('增长5%以上。', False),
+])
+def test_word_and_statutory_threshold_are_not_unbound_quantities(text, accepted):
+    assert (compile_one(reasoning=text).status == 'accepted') is accepted
