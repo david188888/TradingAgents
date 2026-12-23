@@ -225,9 +225,9 @@ focus response, then pending Insights, and never withdrawn or superseded ones. J
 keep their original record-order selection when read or when a batched job resumes; retrying a failed
 default job creates a new job with the current selection.
 Default V9 explanation jobs select at most 32 Insight targets within a 32,000-character target budget
-and run for up to five minutes. The request asks for every target, with quantities in qualitative
-wording, and uses the provider's structured output (ChatGPT strict JSON Schema, DeepSeek/Bailian JSON
-mode); saved prose is still checked afterwards for length, references and literal quantities. Each
+and run for up to five minutes. The request asks for every target in everyday language: the
+finding first, needed terms explained in brackets, limitations kept and quantities in qualitative wording.
+It uses the provider's structured output (ChatGPT strict JSON Schema, DeepSeek/Bailian JSON mode); saved prose is still checked afterwards for length, references and literal quantities. Each
 returned entry is accepted or rejected on its own. One repair asks again only for rejected or missing
 targets and names each target's validation code (such as `numeric_literal_unbound` or
 `explanation_not_returned`), never the rejected text. Accepted entries survive a failed repair as a

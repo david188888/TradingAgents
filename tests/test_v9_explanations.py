@@ -106,6 +106,7 @@ def test_default_explanation_request_disables_deepseek_thinking_and_caps_output(
     # The default job deadline is the shared five-minute explanation limit, not two minutes.
     assert 120 < request["timeout"] <= 300
     assert "Explain EVERY supplied target" in prompts[0] and "qualitative wording" in prompts[0]
+    assert "one everyday sentence" in prompts[0] and "add no facts about this company" in prompts[0]
     assert "Omit" not in prompts[0] and "renders saved numbers" not in prompts[0]
     assert [a.phase for a in job.attempts] == ["main"]
     assert job.attempts[0].returned_entries == len(job.entries) and job.attempts[0].rejections == {}
