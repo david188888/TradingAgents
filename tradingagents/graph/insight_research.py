@@ -37,6 +37,7 @@ from tradingagents.research.insights import (
     _REFERENCE,
     compile_insights as _compile_insights,
     normalize_insight_references,
+    plain_reference,
     project_insight_text,
 )
 from tradingagents.research.jev_candidates import select_jev_candidates
@@ -57,6 +58,14 @@ MAX_DECISION_CONFLICT_QUESTIONS = 126  # Leave two of 128 slots for support and 
 # Citation and number-binding defects; any other issue keeps the role's full repair context.
 SCOPED_REPAIR_ISSUES = frozenset({'reference_unknown', 'reference_range_invalid', 'numeric_scope',
                                   'numeric_literal_unbound', 'evidence_missing'})
+
+
+def _submitted(raw, key):
+    """Submitted rows with a bracketed target ("[I1]") read as its plain alias."""
+    rows = raw.get(key) if isinstance(raw, dict) else None
+    return [{**row, 'target': plain_reference(row['target'])}
+            if isinstance(row, dict) and isinstance(row.get('target'), str) else row
+            for row in rows] if isinstance(rows, list) else []
 
 
 def record_stage(journal, stages, stage, status, causes=()):
@@ -304,7 +313,8 @@ def run_insight_research(*, run_id, ticker, analysis_date, catalogs, caller, jou
                             source_aliases={s.evidence_id: f'S{i}' for i, s in enumerate(catalog.sources, 1)}),
                             'search_requests_allowed': False}
                 raw = ask(role, {**repair_context, 'repair_items': repair_items}, 'repair')
-                entries = raw.get('repairs') if isinstance(raw, dict) and set(raw) == {'repairs'} else None
+                entries = raw.get('repairs') if isinstance(raw, dict) and {'repairs'} <= set(raw) <= {
+                    'repairs', 'search_requests', 'capability_requests'} else None
                 replacements, seen, duplicates = {}, set(), set()
                 for entry in entries if isinstance(entries, list) else ():
                     try:
@@ -879,8 +889,7 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
     else:
         def parse_reviews(raw, allowed=None):
             accepted, duplicates, diagnostics = {}, set(), []
-            candidates = raw.get('reviews', []) if isinstance(raw, dict) else []
-            for index, value in enumerate(candidates if isinstance(candidates, list) else []):
+            for index, value in enumerate(_submitted(raw, 'reviews')):
                 try:
                     review = ReviewProposal.model_validate(value)
                     if review.target not in targets:
@@ -979,11 +988,11 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                 reply_context = review_context
             def parse_replies(raw, eligible):
                 parsed, replacements, diagnostics = [], [], []
-                candidates = raw.get('responses', []) if isinstance(raw, dict) else []
+                candidates = _submitted(raw, 'responses')
                 used = set()
-                reply_targets = [v.get('target') for v in candidates if isinstance(v, dict) and isinstance(v.get('target'), str)] if isinstance(candidates, list) else []
+                reply_targets = [v.get('target') for v in candidates if isinstance(v, dict) and isinstance(v.get('target'), str)]
                 duplicates = {target for target in reply_targets if reply_targets.count(target) > 1}
-                for index, value in enumerate(candidates if isinstance(candidates, list) else []):
+                for index, value in enumerate(candidates):
                     try:
                         reply = ResponseProposal.model_validate(value)
                         if reply.target not in eligible or reply.target in used or reply.target in duplicates:
@@ -1119,8 +1128,7 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
             try:
                 value = SynthesisProposal.model_validate(raw)
                 aliases = set(targets)
-                # Models may return "[I1]" in insight_refs; brackets are notation, not part of the alias.
-                value = value.model_copy(update={'insight_refs': tuple(ref.strip().strip('[]') for ref in value.insight_refs),
+                value = value.model_copy(update={'insight_refs': tuple(plain_reference(ref) for ref in value.insight_refs),
                     **{field: normalize_insight_references(getattr(value, field), aliases) for field in SYNTHESIS_TEXT}})
                 checked = check_synthesis(value)
                 dropped = ()
