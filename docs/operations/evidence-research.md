@@ -207,7 +207,7 @@ Missing bars are not automatically holidays. See [source rules](a-share-data-cap
 | Reader `insight_ready` | The saved V9 Insight report is readable. |
 | Insight `pending` / `excluded` | Unsupported, withdrawn or superseded work remains visible but cannot support the overall judgement. |
 | No overall rating / 部分完成 | Overall synthesis was unavailable or its references/quantities failed checks; valid independent Insights remain. The run status stays `completed`, but the history list, report page and Audit Center show it as partial rather than complete. History can mark this only for runs completed after `synthesis_available` was recorded. |
-| 无效引用已移除 | Synthesis cited codes outside the saved Insights; they were removed and the remaining `[I]` citations passed checks. |
+| 综合中有 N 个无效引用编号已移除 | Synthesis cited codes outside the saved Insights; they were removed and the remaining `[I]` citations passed checks. |
 
 While a study runs, use **证据冻结** to check the shared inputs and **专项 Insight** to read qualified saved proposals.
 **核验与质疑** shows review progress. For terminal runs, **研究检查与审计** opens execution detail.
