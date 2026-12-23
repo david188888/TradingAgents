@@ -12,7 +12,7 @@ export type UseConfigResult = ReturnType<typeof useConfig>;
 export const STAGE_ROWS: readonly { key: StageModelKey; label: string }[] = [
   { key: "operating_quality", label: "经营" },
   { key: "event_context", label: "事件" },
-  { key: "market_context", label: "市场" },
+  { key: "market_context", label: "估值与市场" },
   { key: "challenge", label: "质疑" },
   { key: "synthesis", label: "综合" },
 ];
