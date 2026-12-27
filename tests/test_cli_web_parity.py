@@ -189,6 +189,7 @@ def test_experimental_policy_is_explicit_and_shared_by_cli_web(monkeypatch):
     web, _ = _analysis_request(RunCreateRequest(**body, insight_experiment='columnar'), {'DEEPSEEK_API_KEY': 'offline'})
     assert all(native_identity(r)['insight_context_policy'] == 'insight-handoff-v4' for r in (cli, web))
     assert all(native_identity(r)['config']['insight_experiment'] == 'columnar' for r in (cli, web))
+    assert all(native_identity(r)['insight_prompt_policy'] == 'validator-aligned-prompts-v1' for r in (cli, web))
     assert native_identity(build_request({'llm': llm}, ticker='002130'))['insight_context_policy'] == 'insight-handoff-v3'
     with pytest.raises(ValueError, match='compact'):
         build_request({'llm': llm, 'run': {'insight_experiment': 'other'}}, ticker='002130')

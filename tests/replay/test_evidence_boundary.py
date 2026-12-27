@@ -18,6 +18,7 @@ from tradingagents.execution.search_coordinator import SearchCoordinator
 from tradingagents.observability.observer import DurableRunObserver
 from tradingagents.research.native_versions import (
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
+    INSIGHT_PROMPT_POLICY,
     REVISION_POLICY,
     SCOPED_REPAIR_POLICY,
 )
@@ -120,9 +121,11 @@ def test_overlays_land_in_child_identity(parent):
     store, run_id = parent
     rows = _plan(store, run_id, {'baseline': {'insight_repair_policy': None, 'insight_revision_policy': None},
                                  'v4_compact': {'insight_experiment': 'compact', 'insight_repair_policy': None},
-                                 'scoped_repair': {}})
+                                 'scoped_repair': {}, 'old_prompts': {'insight_prompt_policy': None}})
     assert 'insight_repair_policy' not in rows['baseline']['identity']
     assert 'insight_revision_policy' not in rows['baseline']['identity']
+    assert 'insight_prompt_policy' not in rows['old_prompts']['identity']
+    assert rows['scoped_repair']['identity']['insight_prompt_policy'] == INSIGHT_PROMPT_POLICY
     assert rows['scoped_repair']['identity']['insight_revision_policy'] == REVISION_POLICY
     assert 'insight_experiment' not in rows['baseline']['identity']['config']
     v4 = rows['v4_compact']['identity']

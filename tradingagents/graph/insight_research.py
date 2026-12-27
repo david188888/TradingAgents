@@ -44,6 +44,7 @@ from tradingagents.research.jev_candidates import select_jev_candidates
 from tradingagents.research.native_versions import (
     COURSE_AUTHOR_REPLY_REPAIR,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
+    INSIGHT_PROMPT_POLICY,
     LEGACY_INSIGHT_CONTEXT_POLICY,
     REVISION_POLICY,
     SCOPED_REPAIR_POLICY,
@@ -933,6 +934,10 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                               'repair_targets': missing, 'issues': issues}
             if any(item.get('code') in {'numeric_literal_unbound', 'numeric_scope'} for item in issues):
                 repair_context['instruction'] = (
+                    'Rewrite only the listed targets. In concern and reasoning, replace every amount, percentage, multiple, '
+                    'share count or fraction, in digits or in words, with an [N] token allowed for that target or a '
+                    'qualitative description. Dates may stay. Cite only saved E and N references.'
+                    if identity.get('insight_prompt_policy') == INSIGHT_PROMPT_POLICY else
                     'Rewrite only the listed targets and remove every Arabic digit from concern/reasoning '
                     '(write dates and amounts in Chinese words, or cite the saved [N] token); cite only saved E references.')
             repair_raw = ask('challenge', repair_context, 'repair')
@@ -1122,7 +1127,10 @@ def run_insight_downstream(initial: FrozenInitialInsights, *, run_id, caller, jo
                 **context, 'issues': synthesis_issues,
                 'instruction': ('只重写综合判断本身。引用只能使用已保存观点的编号 [I1]…'
                                 f'[I{len(targets)}]（见 insights 列表），不得引用原始证据 [E…]、'
-                                '来源 [S…] 或数量 [N…] 编号；insight_refs 必须是观点编号。')}
+                                '来源 [S…] 或数量 [N…] 编号；insight_refs 必须是观点编号。'
+                                + ('不得直接写金额、百分比、倍数、股数或比例，数字和中文写法都会被拒；'
+                                   '改为定性描述并引用对应观点编号，日期可以保留。'
+                                   if identity.get('insight_prompt_policy') == INSIGHT_PROMPT_POLICY else ''))}
             raw = ask('synthesis', repair_context, phase)
             synthesis_issues = []
             try:

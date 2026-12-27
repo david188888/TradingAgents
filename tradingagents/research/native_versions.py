@@ -40,6 +40,8 @@ SCOPED_REPAIR_POLICY = 'scoped-repair-v1'
 REVISION_POLICY = 'retain-accepted-repair-v1'
 # Synthesis drops unknown citations when a valid [I] citation remains. Runs without it fail the stage instead.
 SYNTHESIS_REFERENCE_POLICY = 'drop-unknown-v1'
+# Prompts state the same quantity and citation rules the host validates. Runs without it keep the old wording.
+INSIGHT_PROMPT_POLICY = 'validator-aligned-prompts-v1'
 INSIGHT_EXPERIMENT_FORMATS = ('compact', 'columnar')
 ECONOMICAL_INSIGHT_CONTEXT_POLICIES = frozenset({INSIGHT_CONTEXT_POLICY, EXPERIMENTAL_INSIGHT_CONTEXT_POLICY})
 SLIM_INSIGHT_CONTEXT_POLICIES = ECONOMICAL_INSIGHT_CONTEXT_POLICIES | {SLIM_INSIGHT_CONTEXT_POLICY}

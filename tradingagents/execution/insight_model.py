@@ -25,10 +25,21 @@ from tradingagents.research.insight_columnar import COLUMNAR_CATALOG_INSTRUCTION
 from tradingagents.research.native_versions import (
     ECONOMICAL_INSIGHT_CONTEXT_POLICIES,
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
+    INSIGHT_PROMPT_POLICY,
     LEGACY_INSIGHT_CONTEXT_POLICY,
     SLIM_INSIGHT_CONTEXT_POLICIES,
 )
 from tradingagents.runtime.research_checkpoint import ResearchCheckpointConflict
+
+# Mirrors research/insights.py: quantities bind through [N] tokens, narrative citations are E and N only.
+QUANTITY_RULE = (
+    'Never write a quantity yourself: an amount, percentage, multiple, share count or fraction is rejected in digits '
+    'and in words alike (3亿元, 三亿元, 百分之二十, 两成, 一半). Put the supplied [N1]-style token where the value belongs; '
+    'it already renders the value, unit and period, so add no unit after it. If no supplied [N] token fits, describe '
+    'the point qualitatively. Dates, years and reporting periods may be written normally. ')
+CITATION_RULE = (
+    'In narrative text cite only supplied bracketed references like [E1] and [N1]. I and S identifiers are rejected '
+    'there; to rely on a supplied Insight, cite the E references in its evidence_refs. ')
 
 
 class InsightUnavailable(ValueError):
@@ -77,14 +88,16 @@ class InsightModelCaller:
         json_options = {'separators': (',', ':')} if slim else {}
         prompt_schema = ('' if slim and method == 'json_schema' else
                          '\nSchema:\n' + json.dumps(schema, ensure_ascii=False, **json_options))
+        aligned = self.ledger.journal.state['identity'].get('insight_prompt_policy') == INSIGHT_PROMPT_POLICY
         task = ('Synthesize saved Insights. Judge evidential sufficiency yourself. Cite only supplied I references. '
                 'Missing valuation anchors are limitations, not automatic stance prohibitions. Never fabricate a stance. '
                 'Do not introduce new factual quantities; reference the saved Insight instead.' if stage == 'synthesis' else
                 'Review the supplied Insights once. Explain specific doubts or alternative explanations. '
                 'Set concern to null only after reviewing and finding no effective counterevidence; explain the review scope. '
-                'Return exactly one review per supplied I reference and keep it qualitative. Never write Arabic digits in '
+                'Return exactly one review per supplied I reference and keep it qualitative. '
+                + ('Use the I reference in target only.' if aligned else 'Never write Arabic digits in '
                 'concern or reasoning (write dates and amounts in Chinese words, or cite the saved [N] token), and cite '
-                'only supplied E references.' if stage == 'challenge' else
+                'only supplied E references.') if stage == 'challenge' else
                 'Respond once to the assigned concerns. Maintain, revise, withdraw or admit uncertainty. '
                 'Provide replacement only when revising, using the same four-field Insight protocol.' if stage.startswith('response_') else
                 'Respond to the user question using saved research. Do not modify the baseline judgement.' if stage == 'focus_response' else
@@ -105,6 +118,8 @@ class InsightModelCaller:
                      'in the reasoning or replacement. Use only E identifiers in evidence_refs. '
                      'In narrative text, use only bracketed E and N references supplied for that target.')
             citation_instruction = ''
+        if aligned and not synthesis_stage:
+            citation_instruction = ('' if response_v2 else CITATION_RULE) + QUANTITY_RULE
         if phase == 'repair' and stage.startswith('response_'):
             task += (' Repair only the listed assigned targets; the issues are validation codes, not evidence. '
                      'Keep all narrative fields qualitative: use a saved [N] token for a quantity or omit it. '
@@ -114,6 +129,9 @@ class InsightModelCaller:
             task = ('Repair only the supplied repair_items. Each repair must echo its target integer. '
                     'Keep the original research claim and its limits; correct only the reported defects. '
                     'Return null proposal when you cannot repair the item without changing its subject.')
+            if aligned:
+                task += (' Issues are validation codes: numeric_literal_unbound means a quantity was written directly; '
+                         'reference_unknown means a citation outside the supplied E and N references.')
         if incremental:
             task = ('Reassess the saved specialist findings using the new evidence. Apply delta_catalog over the frozen '
                     'catalog, ignoring retired_refs; only round_delta_refs are new this round. Assign every previous target '
@@ -136,8 +154,10 @@ class InsightModelCaller:
             + citation_instruction + prompt_schema)
         suffix = ''
         if slim or policy == LEGACY_INSIGHT_CONTEXT_POLICY:
-            suffix += ('\nS labels locate saved sources only; cite E references or N tokens, never S labels. '
-                       'Respond to every assigned target; use uncertain when unable to answer.')
+            # Synthesis cites only [I]; the E/N sentence contradicts its citation scope.
+            suffix += (('\n' if aligned and synthesis_stage else
+                        '\nS labels locate saved sources only; cite E references or N tokens, never S labels. ')
+                       + 'Respond to every assigned target; use uncertain when unable to answer.')
         if context.get('search_requests_allowed'):
             suffix += '\nFor news or industry research use search_requests, not capability_requests.'
 
