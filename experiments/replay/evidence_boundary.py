@@ -37,6 +37,7 @@ from tradingagents.research.minimum_evidence import compute_checks
 from tradingagents.research.native_policy import fact_views
 from tradingagents.research.native_versions import (
     EXPERIMENTAL_INSIGHT_CONTEXT_POLICY,
+    INSIGHT_PROMPT_POLICY,
     REVISION_POLICY,
     SCOPED_REPAIR_POLICY,
     SPECIALIST_EVIDENCE_POLICY,
@@ -58,6 +59,8 @@ EVIDENCE_POLICY_FIELD = 'specialist_evidence_policy'
 REPAIR_POLICY_FIELD = 'insight_repair_policy'
 # Same pattern: null supersedes a role at once and leaves product replies unrepaired.
 REVISION_POLICY_FIELD = 'insight_revision_policy'
+# Same pattern: null keeps the prompt wording of checkpoints without the key.
+PROMPT_POLICY_FIELD = 'insight_prompt_policy'
 UNAVAILABLE = 'replay_supplement_unavailable:'
 DISABLED = 'replay_supplement_disabled:'
 SUPPLEMENT_MODES = ('off', 'cached')
@@ -187,7 +190,8 @@ def load_evidence_fork(parent_store, parent_run_id):
 
 def child_request(fork, overlay):
     """The parent's request with the variant overlay; returns the child's identity as the product freezes it."""
-    if not set(overlay) <= EVIDENCE_VARIANT_FIELDS | {REPAIR_POLICY_FIELD, EVIDENCE_POLICY_FIELD, REVISION_POLICY_FIELD}:
+    if not set(overlay) <= EVIDENCE_VARIANT_FIELDS | {REPAIR_POLICY_FIELD, EVIDENCE_POLICY_FIELD, REVISION_POLICY_FIELD,
+                                                    PROMPT_POLICY_FIELD}:
         raise ValueError('invalid replay variant, overlay field or repeat')
     overlay = dict(overlay)
     repair = overlay.pop(REPAIR_POLICY_FIELD, SCOPED_REPAIR_POLICY)
@@ -196,6 +200,9 @@ def child_request(fork, overlay):
     revision = overlay.pop(REVISION_POLICY_FIELD, REVISION_POLICY)
     if revision not in (None, REVISION_POLICY):
         raise ValueError(f'insight_revision_policy must be null or {REVISION_POLICY}')
+    prompt = overlay.pop(PROMPT_POLICY_FIELD, INSIGHT_PROMPT_POLICY)
+    if prompt not in (None, INSIGHT_PROMPT_POLICY):
+        raise ValueError(f'insight_prompt_policy must be null or {INSIGHT_PROMPT_POLICY}')
     evidence_policy = overlay.pop(EVIDENCE_POLICY_FIELD, SPECIALIST_EVIDENCE_POLICY)
     if evidence_policy not in (None, SPECIALIST_EVIDENCE_POLICY):
         raise ValueError(f'specialist_evidence_policy must be null or {SPECIALIST_EVIDENCE_POLICY}')
@@ -212,6 +219,8 @@ def child_request(fork, overlay):
         child.pop('insight_repair_policy')
     if revision is None:
         child.pop(REVISION_POLICY_FIELD)
+    if prompt is None:
+        child.pop(PROMPT_POLICY_FIELD)
     if evidence_policy is None:
         child.pop(EVIDENCE_POLICY_FIELD)
         child['capability_supplement_policy'] = capability_supplement_policy(market_valuation=False)

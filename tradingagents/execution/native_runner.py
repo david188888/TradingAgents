@@ -53,6 +53,7 @@ from tradingagents.research.native_versions import (
     INSIGHT_CONTEXT_POLICY,
     INSIGHT_EXPERIMENT_FORMATS,
     INSIGHT_POLICY,
+    INSIGHT_PROMPT_POLICY,
     INSIGHT_WORKFLOW_VERSION,
     LEGACY_INSIGHT_CONTEXT_POLICY,
     REPORT_DELIVERY_POLICY,
@@ -141,7 +142,8 @@ def native_identity(request, *, resumed_gate=None, course_jev_study=False):
         # Closed course runs keep their frozen identity and repair prompts.
         **({} if archived_only else {"insight_repair_policy": SCOPED_REPAIR_POLICY,
                                      "insight_revision_policy": REVISION_POLICY,
-                                     "synthesis_reference_policy": SYNTHESIS_REFERENCE_POLICY}),
+                                     "synthesis_reference_policy": SYNTHESIS_REFERENCE_POLICY,
+                                     "insight_prompt_policy": INSIGHT_PROMPT_POLICY}),
         **({"challenge_enabled": False} if request.effective_config.get("challenge_enabled") is False else {}),
         "jev_verification_enabled": request.effective_config.get("jev_verification_enabled", False),
         **({"jev_gate": gate} if gate is not None else {}),
@@ -213,6 +215,9 @@ def validate_native_resume(store, run_id, request, *, course_jev_study=False):
     # Runs saved before reference dropping fail synthesis on any unknown citation.
     if 'synthesis_reference_policy' not in state['identity']:
         identity.pop('synthesis_reference_policy', None)
+    # Runs saved before validator-aligned prompts resume with their original wording.
+    if 'insight_prompt_policy' not in state['identity']:
+        identity.pop('insight_prompt_policy', None)
     # Runs saved before excerpt cleaning keep admitting raw web excerpts; v1/v2 runs keep their cleaning.
     if 'web_excerpt_policy' not in state['identity']:
         identity.pop('web_excerpt_policy', None)

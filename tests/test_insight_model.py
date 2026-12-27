@@ -371,13 +371,14 @@ def test_review_stages_keep_the_evidence_citation_rule(tmp_path, monkeypatch):
     assert caller(journal)('challenge', {'insights': []}) == {'reviews': []}
     prompt = seen[0]
     assert 'Use provided E references for evidence and [N1]-style tokens for quantities;' in prompt
-    assert 'In narrative text use bracketed references like [E1], [N1] and [I1].' in prompt
+    assert 'In narrative text cite only supplied bracketed references like [E1] and [N1].' in prompt
     assert 'saved Insight aliases' not in prompt
 
 
 def test_saved_v1_prompt_digest_can_resume_without_resending(tmp_path, monkeypatch):
     observer, journal, _ = setup(tmp_path)
     identity = {**journal.state['identity'], 'insight_context_policy': 'insight-handoff-v1'}
+    del identity['insight_prompt_policy']  # v1 runs predate the policy.
     journal.put('identity', identity)
     key = 'insight.operating_quality.main.prompt'
     # Prompt digest captured from the pre-L2 implementation for this exact request.
